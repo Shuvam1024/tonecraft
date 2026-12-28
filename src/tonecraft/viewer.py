@@ -56,6 +56,23 @@ def make_entry(
     )
 
 
+def make_pair_entry(
+    name: str,
+    before: NDArray[np.floating],
+    after: NDArray[np.floating],
+    description: str = "",
+    extra: dict[str, Any] | None = None,
+) -> ViewerEntry:
+    """A before/after pair produced by any operation (auto, match-shoot, recipes...)."""
+    return ViewerEntry(
+        name=name,
+        before=downscale(before, VIEWER_SIDE),
+        after=downscale(after, VIEWER_SIDE),
+        description=description,
+        extra=dict(extra or {}),
+    )
+
+
 def _data_uri(img: NDArray[np.floating], quality: int = 90) -> str:
     buf = io.BytesIO()
     Image.fromarray(to_uint8(img), mode="RGB").save(buf, format="JPEG", quality=quality)
@@ -155,7 +172,7 @@ _TEMPLATE = """<!doctype html>
 <body>
 <header>
   <h1><span>tonecraft</span> \u00b7 __TITLE__</h1>
-  <div class="sub">Drag the split line (or focus it and use the arrow keys). Strength blends the LUT with the original exactly like LUT opacity.</div>
+  <div class="sub">Drag the split line (or focus it and use the arrow keys). Strength blends the grade with the original, like layer opacity.</div>
 </header>
 <nav class="tabs" role="tablist" id="tabs"></nav>
 <main>
