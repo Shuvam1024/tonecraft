@@ -1,4 +1,4 @@
-"""Film-inspired starter looks, defined analytically in OKLab/OKLCh and baked to LUTs.
+"""Curated looks, defined analytically in OKLab/OKLCh as pure colour functions.
 
 Each look is a pure function on sRGB colours; :func:`preset_lut` evaluates it on the
 identity lattice. Defining looks as code keeps them reviewable, resolution independent and
@@ -114,17 +114,54 @@ def silver_mono(rgb: FloatArray) -> FloatArray:
     return _finish(lab)
 
 
+def clean_editorial(rgb: FloatArray) -> FloatArray:
+    """Bright, clean and neutral: airy midtones, true whites, restrained colour."""
+    lch = oklab_to_oklch(srgb_to_oklab(rgb))
+    lightness, chroma, hue = lch[..., 0], lch[..., 1], lch[..., 2]
+    new_l = tone_curve(lightness, 1.7, pivot=0.42, lift=0.03, shoulder=0.99)
+    new_l = new_l + 0.03 * np.sin(np.pi * np.clip(new_l, 0, 1))
+    skin = _hue_window(hue, 55.0, 20.0)
+    chroma = chroma * (0.86 + 0.08 * skin)
+    yellows = _hue_window(hue, 100.0, 20.0)
+    chroma = chroma * (1.0 - 0.15 * yellows)
+    lab = oklch_to_oklab(np.stack([np.clip(new_l, 0, 1), chroma, hue], axis=-1))
+    lo = 1.0 - _smoothstep(0.0, 0.4, new_l)
+    lab[..., 2] += -0.004 * lo
+    return _finish(lab)
+
+
+def moody_cinema(rgb: FloatArray) -> FloatArray:
+    """Low-key cinema: faded blacks, muted greens, teal shadows and warm skin midtones."""
+    lch = oklab_to_oklch(srgb_to_oklab(rgb))
+    lightness, chroma, hue = lch[..., 0], lch[..., 1], lch[..., 2]
+    new_l = tone_curve(lightness, 2.4, pivot=0.55, lift=0.07, shoulder=0.92)
+    greens = _hue_window(hue, 140.0, 30.0)
+    skin = _hue_window(hue, 55.0, 22.0)
+    chroma = chroma * (0.78 - 0.25 * greens + 0.18 * skin)
+    hue = hue + 18.0 * greens
+    lab = oklch_to_oklab(np.stack([new_l, chroma, hue], axis=-1))
+    lo = 1.0 - _smoothstep(0.05, 0.55, new_l)
+    hi = _smoothstep(0.5, 0.95, new_l)
+    lab[..., 1] += -0.018 * lo + 0.006 * hi
+    lab[..., 2] += -0.016 * lo + 0.012 * hi
+    return _finish(lab)
+
+
 PRESETS: dict[str, Callable[[FloatArray], FloatArray]] = {
     "warm-portra": warm_portra,
-    "night-halation": night_halation,
+    "clean-editorial": clean_editorial,
+    "moody-cinema": moody_cinema,
     "crisp-velvia": crisp_velvia,
+    "night-halation": night_halation,
     "silver-mono": silver_mono,
 }
 
 PRESET_DESCRIPTIONS: dict[str, str] = {
     "warm-portra": "soft contrast, lifted shadows, warm highlights, skin-friendly",
-    "night-halation": "teal shadows, red-orange highlight glow, punchy toe",
+    "clean-editorial": "bright, airy and neutral with true whites and restrained colour",
+    "moody-cinema": "faded blacks, muted greens, teal shadows and warm skin",
     "crisp-velvia": "saturated slide film, deep blues, crisp contrast",
+    "night-halation": "teal shadows, red-orange highlight glow, punchy toe",
     "silver-mono": "red-filter black and white with cool shadow toning",
 }
 
