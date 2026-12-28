@@ -54,7 +54,7 @@ jobs:
         run: pytest --cov=tonecraft --cov-report=term-missing
 
   demo:
-    name: End-to-end demo
+    name: End-to-end demo and studio smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: lint
@@ -71,16 +71,25 @@ jobs:
       - name: Check outputs
         run: |
           test -s tonecraft-demo/viewer.html
-          ls tonecraft-demo/luts/*.cube
-          tonecraft inspect tonecraft-demo/luts/warm-portra.cube
-          ls tonecraft-demo/figures/*.png
+          ls tonecraft-demo/auto tonecraft-demo/shoot/matched tonecraft-demo/figures/*.png
+          tonecraft auto tonecraft-demo/auto/portrait_camera.jpg --out auto_check.jpg
+          tonecraft suggest tonecraft-demo/scenes/landscape.jpg
+          tonecraft lut inspect tonecraft-demo/luts/warm-portra.cube
+      - name: Studio smoke test
+        run: |
+          tonecraft studio --no-browser --port 8765 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8765/ | grep -q "Auto-Calibrate"
+          curl -sf http://127.0.0.1:8765/api/looks | grep -q "moody-cinema"
       - name: Upload interactive viewer and outputs
         uses: actions/upload-artifact@v5
         with:
           name: tonecraft-demo
           path: |
             tonecraft-demo/viewer.html
-            tonecraft-demo/luts/
+            tonecraft-demo/auto/
+            tonecraft-demo/shoot/
             tonecraft-demo/reports/
             tonecraft-demo/figures/
+            tonecraft-demo/luts/
           retention-days: 14
