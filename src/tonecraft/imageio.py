@@ -2,31 +2,62 @@
 
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from PIL import Image
+from PIL import Image, ImageOps
 
 IMAGE_EXTENSIONS: frozenset[str] = frozenset(
     {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
 )
 
 
+def _to_float(im: Image.Image) -> NDArray[np.float32]:
+    im = ImageOps.exif_transpose(im) or im
+    if im.mode in {"I;16", "I;16B", "I;16L", "I"}:
+        arr = np.asarray(im, dtype=np.float64)
+        scale = 65535.0 if float(np.max(arr)) > 255 else 255.0
+        gray = np.clip(arr / scale, 0.0, 1.0)
+        return np.repeat(gray[..., None], 3, axis=-1).astype(np.float32)
+    rgb = im.convert("RGB")
+    return (np.asarray(rgb, dtype=np.float32) / 255.0).astype(np.float32)
+
+
 def load_image(path: str | os.PathLike[str]) -> NDArray[np.float32]:
     """Load an image as float32 RGB in [0, 1], shape ``(H, W, 3)``.
 
-    8-bit and 16-bit grayscale images are supported; alpha is dropped.
+    8-bit and 16-bit grayscale images are supported, EXIF orientation is applied and alpha
+    is dropped.
     """
     with Image.open(path) as im:
-        if im.mode in {"I;16", "I;16B", "I;16L", "I"}:
-            arr = np.asarray(im, dtype=np.float64)
-            scale = 65535.0 if float(np.max(arr)) > 255 else 255.0
-            gray = np.clip(arr / scale, 0.0, 1.0)
-            return np.repeat(gray[..., None], 3, axis=-1).astype(np.float32)
-        rgb = im.convert("RGB")
-        return (np.asarray(rgb, dtype=np.float32) / 255.0).astype(np.float32)
+        return _to_float(im)
+
+
+def decode_image(data: bytes) -> NDArray[np.float32]:
+    """Decode encoded image bytes (JPEG, PNG, TIFF, WebP, ...) like :func:`load_image`."""
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            return _to_float(im)
+    except (OSError, SyntaxError) as exc:
+        raise ValueError(f"could not decode image: {exc}") from exc
+
+
+def encode_image(image: NDArray[np.floating], fmt: str = "jpeg", quality: int = 92) -> bytes:
+    """Encode a float RGB image to JPEG / PNG / WebP bytes."""
+    fmt = fmt.lower()
+    pil_fmt = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}.get(fmt)
+    if pil_fmt is None:
+        raise ValueError(f"unsupported format {fmt!r}; use jpeg, png or webp")
+    buf = io.BytesIO()
+    im = Image.fromarray(to_uint8(image), mode="RGB")
+    if pil_fmt == "PNG":
+        im.save(buf, format=pil_fmt)
+    else:
+        im.save(buf, format=pil_fmt, quality=quality)
+    return buf.getvalue()
 
 
 def to_uint8(image: NDArray[np.floating]) -> NDArray[np.uint8]:
