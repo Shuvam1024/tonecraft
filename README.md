@@ -112,6 +112,15 @@ save_image("graded.jpg", recipe.render(photo))
 recipe.to_lut(33)  # same grade as a 3D LUT (local contrast excluded)
 ```
 
+## Repository layout
+
+| Path | What's there |
+|---|---|
+| [`src/tonecraft/`](src/tonecraft) | The library and CLI. Photo workflows: `calibrate.py` (auto), `harmonize.py` (match-shoot), `scene.py` and `looks.py` (suggest), `mixer.py`, `recipe.py` (shared pipeline). Colour engine: `color.py`, `transfer.py`, `fitter.py`, `cube.py`. Apps and outputs: `studio.py`, `studio_ui.py`, `viewer.py`, `demo.py`, `figures.py` |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Design reference: workflows, colour math, lattice engine, reference matching and trade-offs |
+| [`docs/assets/`](docs/assets) | Figures shown in this README (`tonecraft demo` writes the same figures to its output folder) |
+| [`tests/`](tests) | Tests for every workflow, the colour engine, the CLI and the Color Studio |
+
 ## How it works
 
 Every command shares one **Recipe** pipeline: **auto calibration -> local contrast ->
