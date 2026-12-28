@@ -259,35 +259,101 @@ def apply_color(image: NDArray[np.floating], params: CalibrationParams) -> Float
     return np.clip(out, 0.0, 1.0)
 
 
-def apply_local_contrast(image: NDArray[np.floating], amount: float) -> FloatArray:
+def _bilinear_rows(
+    coarse: FloatArray, rows: slice, out_shape: tuple[int, int], zoom_shape: tuple[int, int]
+) -> FloatArray:
+    """Rows ``rows`` of ``ndimage.zoom(coarse, zoom, order=1)`` computed without the full image.
+
+    ``zoom_shape`` is the shape ``ndimage.zoom`` produces; scipy maps output index ``i`` to
+    input coordinate ``i * (n_in - 1) / (n_out - 1)`` (align-corners linear interpolation).
+    """
+    out_w = out_shape[1]
+    zh, zw = zoom_shape
+    ch, cw = coarse.shape
+
+    def axis(
+        n_in: int, n_out: int, idx: NDArray[np.intp]
+    ) -> tuple[NDArray[np.intp], NDArray[np.intp], FloatArray]:
+        if n_in == 1 or n_out == 1:
+            return np.zeros_like(idx), np.zeros_like(idx), np.zeros(idx.shape, dtype=np.float64)
+        c = idx.astype(np.float64) * (n_in - 1) / (n_out - 1)
+        c = np.clip(c, 0.0, n_in - 1)
+        i0 = np.minimum(np.floor(c).astype(np.intp), n_in - 2) if n_in > 1 else np.zeros_like(idx)
+        return i0, i0 + 1, c - i0
+
+    y0, y1, fy = axis(ch, zh, np.arange(rows.start, rows.stop, dtype=np.intp))
+    x0, x1, fx = axis(cw, zw, np.arange(out_w, dtype=np.intp))
+    fy = fy[:, None]
+    fx = fx[None, :]
+    top = coarse[y0][:, x0] * (1.0 - fx) + coarse[y0][:, x1] * fx
+    bot = coarse[y1][:, x0] * (1.0 - fx) + coarse[y1][:, x1] * fx
+    return np.asarray(top * (1.0 - fy) + bot * fy, dtype=np.float64)
+
+
+def apply_local_contrast(
+    image: NDArray[np.floating], amount: float, chunk_rows: int = 256
+) -> FloatArray:
     """Halo-limited local contrast on perceptual lightness (large-radius unsharp mask).
 
     Works on ``L = cbrt(Y)`` (OKLab lightness of the pixel's luminance) and rescales linear
     RGB by the luminance ratio, so hue and saturation are preserved and it stays fast on
     large photos.
+
+    The per-pixel work runs in horizontal bands, and the blurred lightness is upsampled one
+    band at a time, so peak memory stays a small multiple of the photo instead of growing
+    past 10 GB on a 60 MP camera JPEG.
     """
-    rgb = np.clip(np.asarray(image, dtype=np.float64), 0.0, 1.0)
+    src = np.asarray(image)
     if amount == 0:
-        return rgb
+        return np.clip(np.asarray(src, dtype=np.float64), 0.0, 1.0)
+    if src.ndim != 3 or src.shape[-1] != 3:
+        rgb = np.clip(np.asarray(src, dtype=np.float64), 0.0, 1.0)
+        return _local_contrast_full(rgb, amount)
+    h, w = src.shape[:2]
+    sigma = max(2.0, 0.015 * max(h, w))
+    small = max(1, int(sigma // 4))
+    if small > 1:
+        sub = np.clip(np.asarray(src[::small, ::small], dtype=np.float64), 0.0, 1.0)
+        lum_small = np.cbrt(np.maximum(luminance(srgb_to_linear(sub)), 1e-6))
+        coarse = ndimage.gaussian_filter(lum_small, sigma=sigma / small, mode="reflect")
+        zoom_shape = (
+            round(coarse.shape[0] * (h / coarse.shape[0])),
+            round(coarse.shape[1] * (w / coarse.shape[1])),
+        )
+    else:
+        full = np.clip(np.asarray(src, dtype=np.float64), 0.0, 1.0)
+        lum_full = np.cbrt(np.maximum(luminance(srgb_to_linear(full)), 1e-6))
+        blur_full = ndimage.gaussian_filter(lum_full, sigma=sigma, mode="reflect")
+        del full, lum_full
+    out = np.empty((h, w, 3), dtype=np.float64)
+    for start in range(0, h, max(1, chunk_rows)):
+        rows = slice(start, min(h, start + max(1, chunk_rows)))
+        rgb = np.clip(np.asarray(src[rows], dtype=np.float64), 0.0, 1.0)
+        lin = srgb_to_linear(rgb)
+        y = np.maximum(luminance(lin), 1e-6)
+        lum = np.cbrt(y)
+        if small > 1:
+            blur = _bilinear_rows(coarse, rows, (h, w), zoom_shape)
+            if blur.shape[1] != w or zoom_shape[0] != h:
+                raise RuntimeError(f"unexpected upsample shape {zoom_shape} for image {(h, w)}")
+        else:
+            blur = blur_full[rows]
+        detail = np.tanh((lum - blur) / 0.08) * 0.08  # soft-limit to avoid halos
+        mid = 1.0 - (2.0 * lum - 1.0) ** 4
+        new_l = np.clip(lum + amount * detail * mid, 0.0, 1.0)
+        lin *= ((new_l / lum) ** 3)[..., None]
+        out[rows] = np.clip(linear_to_srgb(np.clip(lin, 0.0, 1.0)), 0.0, 1.0)
+    return out
+
+
+def _local_contrast_full(rgb: FloatArray, amount: float) -> FloatArray:
+    """Whole-array local contrast for non-image ``(..., 3)`` inputs (kept for safety)."""
     lin = srgb_to_linear(rgb)
     y = np.maximum(luminance(lin), 1e-6)
     lum = np.cbrt(y)
     sigma = max(2.0, 0.015 * max(rgb.shape[:2]))
-    small = max(1, int(sigma // 4))
-    if small > 1:
-        # blur a decimated copy (same result for such large radii, ~small^2 faster)
-        coarse = ndimage.gaussian_filter(lum[::small, ::small], sigma=sigma / small, mode="reflect")
-        zoom = (lum.shape[0] / coarse.shape[0], lum.shape[1] / coarse.shape[1])
-        blur = ndimage.zoom(coarse, zoom, order=1, mode="nearest")[: lum.shape[0], : lum.shape[1]]
-        if blur.shape != lum.shape:
-            blur = np.pad(
-                blur,
-                [(0, lum.shape[0] - blur.shape[0]), (0, lum.shape[1] - blur.shape[1])],
-                mode="edge",
-            )
-    else:
-        blur = ndimage.gaussian_filter(lum, sigma=sigma, mode="reflect")
-    detail = np.tanh((lum - blur) / 0.08) * 0.08  # soft-limit to avoid halos
+    blur = ndimage.gaussian_filter(lum, sigma=sigma, mode="reflect")
+    detail = np.tanh((lum - blur) / 0.08) * 0.08
     mid = 1.0 - (2.0 * lum - 1.0) ** 4
     new_l = np.clip(lum + amount * detail * mid, 0.0, 1.0)
     lin = lin * ((new_l / lum) ** 3)[..., None]

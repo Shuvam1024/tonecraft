@@ -10,6 +10,7 @@ from tonecraft.calibrate import (
     apply_calibration,
     apply_cast,
     apply_color,
+    apply_local_contrast,
     auto_calibrate,
     cct_of_linear_rgb,
     estimate_calibration,
@@ -161,3 +162,45 @@ def test_result_serializes():
     res = auto_calibrate(samples.portrait(80, 120, seed=1))
     d = json.loads(json.dumps(res.to_dict()))
     assert d["report"] and "wb_gains" in d["params"]
+
+
+def test_local_contrast_banded_matches_full_frame():
+    """Band-wise local contrast (bounded memory on large camera JPEGs) is exact."""
+    from scipy import ndimage
+
+    from tonecraft.calibrate import luminance
+    from tonecraft.color import srgb_to_linear
+
+    rng = np.random.default_rng(7)
+    img = rng.random((700, 520, 3)).astype(np.float32)
+    img = np.clip(img * 0.4 + np.linspace(0.1, 0.6, 520, dtype=np.float32)[None, :, None], 0, 1)
+
+    def reference(image, amount):
+        rgb = np.clip(np.asarray(image, dtype=np.float64), 0.0, 1.0)
+        lin = srgb_to_linear(rgb)
+        y = np.maximum(luminance(lin), 1e-6)
+        lum = np.cbrt(y)
+        sigma = max(2.0, 0.015 * max(rgb.shape[:2]))
+        small = max(1, int(sigma // 4))
+        coarse = ndimage.gaussian_filter(lum[::small, ::small], sigma=sigma / small, mode="reflect")
+        zoom = (lum.shape[0] / coarse.shape[0], lum.shape[1] / coarse.shape[1])
+        blur = ndimage.zoom(coarse, zoom, order=1, mode="nearest")[: lum.shape[0], : lum.shape[1]]
+        if blur.shape != lum.shape:
+            blur = np.pad(
+                blur,
+                [(0, lum.shape[0] - blur.shape[0]), (0, lum.shape[1] - blur.shape[1])],
+                mode="edge",
+            )
+        detail = np.tanh((lum - blur) / 0.08) * 0.08
+        mid = 1.0 - (2.0 * lum - 1.0) ** 4
+        new_l = np.clip(lum + amount * detail * mid, 0.0, 1.0)
+        lin = lin * ((new_l / lum) ** 3)[..., None]
+        from tonecraft.color import linear_to_srgb as _l2s
+
+        return np.clip(_l2s(np.clip(lin, 0.0, 1.0)), 0.0, 1.0)
+
+    for amount in (0.12, 0.45):
+        ref = reference(img, amount)
+        for rows in (37, 256, 5000):
+            got = apply_local_contrast(img, amount, chunk_rows=rows)
+            assert np.abs(got - ref).max() < 1e-12
