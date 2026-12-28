@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lutforge"
+version = "0.1.0"
+description = "Perceptual reference-look transfer and 3D LUT (.cube) engine for photographers: sliced optimal transport in OKLab, regularized lattice fitting, skin-tone-safe grading and LUT diagnostics."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Shuvam Mukherjee" }]
+keywords = ["photography", "color-grading", "lut", "3d-lut", "cube", "optimal-transport", "oklab", "ciede2000"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Graphics",
+  "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.11",
+  "pillow>=10.0",
+  "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+neural = ["torch>=2.1"]
+dev = [
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
+
+[project.scripts]
+lutforge = "lutforge.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Shuvam1024/lutforge"
+Issues = "https://github.com/Shuvam1024/lutforge/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lutforge"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "NPY"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*", "matplotlib", "matplotlib.*", "torch", "torch.*", "PIL", "PIL.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: longer end-to-end tests (deselect with -m 'not slow')"]
+filterwarnings = ["ignore::DeprecationWarning"]

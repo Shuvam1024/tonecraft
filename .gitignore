@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Environments
+.venv/
+venv/
+.env
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# lutforge outputs
+demo-output/
+lutforge-demo/
+*.cube.tmp
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
