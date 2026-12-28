@@ -39,6 +39,8 @@ LOOK_COLORS = {
     "night-halation": "#4fc1c9",
     "crisp-velvia": "#8fd16a",
     "silver-mono": "#c9ccd3",
+    "clean-editorial": "#f3e9d8",
+    "moody-cinema": "#7b8fb8",
 }
 
 
@@ -162,7 +164,7 @@ def figure_before_after(looks: DemoLooks, path: str | os.PathLike[str], scale: f
         s.set_edgecolor(ACCENT)
         s.set_linewidth(1.5)
     fig.suptitle(
-        "tonecraft: one reference photo -> a smooth, skin-safe .cube LUT (plus four film looks)",
+        "tonecraft looks: a reference-photo colour match plus six curated looks",
         fontsize=13,
         fontweight="bold",
         y=0.995,
@@ -472,10 +474,25 @@ def make_all_figures(out_dir: str | os.PathLike[str], quick: bool = False) -> di
         "unprotected_mean": inspect_lut(looks.unprotected.lut).skin_de_mean,
         "protected_mean": inspect_lut(looks.extracted.lut).skin_de_mean,
     }
+    from .figures import (
+        auto_calibration_benchmark,
+        figure_auto_calibrate,
+        figure_recommender,
+        figure_shoot_consistency,
+        shoot_benchmark,
+    )
+
+    auto = auto_calibration_benchmark(*((120, 180) if quick else (200, 300)))
+    figure_auto_calibrate(out / "auto_calibrate.png", auto, scale=0.6 if quick else 1.0)
+    shoot = shoot_benchmark(n=4 if quick else 6)
+    figure_shoot_consistency(out / "shoot_consistency.png", shoot, n=4 if quick else 6)
+    figure_recommender(out / "look_recommender.png", scale=0.6 if quick else 1.0)
     return {
         "interp": interp,
         "speed": speed,
         "sweep": sweep,
         "skin": skin,
         "extract": looks.extracted.summary(),
+        "auto": auto,
+        "shoot": shoot,
     }
