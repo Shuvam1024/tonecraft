@@ -394,6 +394,43 @@ def skin_weight(lab: ArrayLike) -> FloatArray:
     return np.asarray(hue * chroma * gate, dtype=np.float64)
 
 
+def max_chroma(lightness: ArrayLike, hue_deg: ArrayLike, iterations: int = 16) -> FloatArray:
+    """Largest OKLCh chroma inside the sRGB gamut at each (lightness, hue), by bisection."""
+    lightness = np.clip(np.asarray(lightness, dtype=np.float64), 0.0, 1.0)
+    hue = np.broadcast_to(np.asarray(hue_deg, dtype=np.float64), lightness.shape)
+    lo = np.zeros_like(lightness)
+    hi = np.full_like(lightness, 0.4)
+    for _ in range(iterations):
+        mid = 0.5 * (lo + hi)
+        rgb = linear_to_srgb(
+            oklab_to_linear_srgb(oklch_to_oklab(np.stack([lightness, mid, hue], -1)))
+        )
+        inside = np.all((rgb >= -1e-9) & (rgb <= 1.0 + 1e-9), axis=-1)
+        lo = np.where(inside, mid, lo)
+        hi = np.where(inside, hi, mid)
+    return lo
+
+
+def soft_gamut_map(lab: ArrayLike, knee: float = 0.8) -> FloatArray:
+    """Smoothly compress OKLab chroma into the sRGB gamut, preserving lightness and hue.
+
+    Chroma below ``knee * C_max(L, h)`` is untouched; above it a tanh shoulder approaches the
+    gamut boundary asymptotically. Unlike hard per-channel clipping this never shifts hue and
+    keeps the colour map smooth, which matters once it is baked into a LUT.
+    """
+    if not 0.0 < knee < 1.0:
+        raise ValueError("knee must be in (0, 1)")
+    lch = oklab_to_oklch(lab)
+    lightness = np.clip(lch[..., 0], 0.0, 1.0)
+    c_max = max_chroma(lightness, lch[..., 2])
+    start = knee * c_max
+    span = np.maximum(c_max - start, 1e-9)
+    c = lch[..., 1]
+    compressed = start + span * np.tanh((c - start) / span)
+    new_c = np.where(c > start, compressed, c)
+    return oklch_to_oklab(np.stack([lightness, new_c, lch[..., 2]], axis=-1))
+
+
 def to_hex(rgb: ArrayLike) -> list[str]:
     """Format sRGB colours in [0, 1] as ``#rrggbb`` strings."""
     arr = np.clip(np.asarray(rgb, dtype=np.float64).reshape(-1, 3), 0.0, 1.0)

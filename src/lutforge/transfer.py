@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from .color import oklab_to_srgb, skin_weight, srgb_to_oklab
+from .color import oklab_to_srgb, skin_weight, soft_gamut_map, srgb_to_oklab
 
 FloatArray = NDArray[np.float64]
 
@@ -30,6 +30,8 @@ class TransferConfig:
         luma_strength: fraction of the lightness displacement to keep.
         chroma_strength: fraction of the chroma (a, b) displacement to keep.
         protect_skin: in [0, 1]; how strongly skin-tone colours resist the transfer.
+        skin_densify: extra skin-locus samples (fraction of the source count) added when
+            protecting skin, so the fitted LUT is constrained across the whole skin locus.
         seed: random seed for the rotations.
     """
 
@@ -38,6 +40,7 @@ class TransferConfig:
     luma_strength: float = 1.0
     chroma_strength: float = 1.0
     protect_skin: float = 0.0
+    skin_densify: float = 0.15
     seed: int = 0
 
     def __post_init__(self) -> None:
@@ -47,6 +50,8 @@ class TransferConfig:
             raise ValueError("relaxation must be in (0, 1]")
         if not 0.0 <= self.protect_skin <= 1.0:
             raise ValueError("protect_skin must be in [0, 1]")
+        if self.skin_densify < 0:
+            raise ValueError("skin_densify must be non-negative")
         if self.luma_strength < 0 or self.chroma_strength < 0:
             raise ValueError("strengths must be non-negative")
 
@@ -65,7 +70,7 @@ class TransferResult:
     @property
     def output_srgb(self) -> FloatArray:
         """Transferred colours as clipped sRGB."""
-        return np.clip(oklab_to_srgb(self.output_lab), 0.0, 1.0)
+        return np.clip(oklab_to_srgb(soft_gamut_map(self.output_lab)), 0.0, 1.0)
 
 
 def random_rotation(rng: np.random.Generator, dim: int = 3) -> FloatArray:
@@ -139,6 +144,40 @@ def sample_pixels(
     return np.clip(np.concatenate(chunks, axis=0), 0.0, 1.0)
 
 
+def skin_locus_samples(n: int, seed: int = 0) -> FloatArray:
+    """Random sRGB colours covering the skin-tone locus (OKLCh), for densifying fits."""
+    from .color import SKIN_HUE_DEG, oklch_to_oklab
+
+    rng = np.random.default_rng(seed)
+    lch = np.stack(
+        [
+            rng.uniform(0.25, 0.93, n),
+            rng.uniform(0.02, 0.12, n),
+            SKIN_HUE_DEG + rng.normal(0.0, 14.0, n),
+        ],
+        axis=-1,
+    )
+    rgb = oklab_to_srgb(oklch_to_oklab(lch))
+    ok = np.all((rgb >= 0.0) & (rgb <= 1.0), axis=-1)
+    return np.asarray(rgb[ok], dtype=np.float64)
+
+
+def displacement_at(
+    query_lab: FloatArray, source_lab: FloatArray, delta: FloatArray, k: int = 24
+) -> FloatArray:
+    """Estimate the transport displacement at new colours by inverse-distance kNN."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(source_lab)
+    k = min(k, source_lab.shape[0])
+    dist, idx = tree.query(query_lab, k=k)
+    if k == 1:
+        dist, idx = dist[:, None], idx[:, None]
+    w = 1.0 / (dist + 1e-3)
+    w /= w.sum(axis=1, keepdims=True)
+    return np.asarray(np.einsum("nk,nkd->nd", w, delta[idx]), dtype=np.float64)
+
+
 def transfer_colors(
     source_rgb: FloatArray, reference_rgb: FloatArray, config: TransferConfig | None = None
 ) -> TransferResult:
@@ -152,6 +191,14 @@ def transfer_colors(
     src = srgb_to_oklab(np.asarray(source_rgb, dtype=np.float64).reshape(-1, 3))
     ref = srgb_to_oklab(np.asarray(reference_rgb, dtype=np.float64).reshape(-1, 3))
     moved = sliced_ot(src, ref, cfg.iterations, cfg.relaxation, cfg.seed)
+    swd_before = sliced_wasserstein(src, ref)
+    if cfg.protect_skin > 0 and cfg.skin_densify > 0:
+        # Densify the skin locus so the fitted lattice is pinned by protected targets there
+        # instead of inheriting large displacements from neighbouring (unprotected) colours.
+        extra = srgb_to_oklab(skin_locus_samples(int(cfg.skin_densify * src.shape[0]), cfg.seed))
+        extra_moved = extra + displacement_at(extra, src, moved - src)
+        src = np.concatenate([src, extra])
+        moved = np.concatenate([moved, extra_moved])
     delta = moved - src
     delta[:, 0] *= cfg.luma_strength
     delta[:, 1:] *= cfg.chroma_strength
@@ -163,6 +210,6 @@ def transfer_colors(
         transported_lab=moved,
         output_lab=out,
         skin_weights=w,
-        swd_before=sliced_wasserstein(src, ref),
+        swd_before=swd_before,
         swd_after=sliced_wasserstein(out, ref),
     )

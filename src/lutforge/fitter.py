@@ -36,8 +36,9 @@ CONTROL_SIZE = 17
 SMOOTHNESS_SCALE = 2e-4
 #: Tiny ridge towards identity (keeps the system SPD, calms unconstrained regions).
 RIDGE = 1e-7
-#: Minimum OKLab lightness step between neighbouring gray-axis nodes after projection.
-MONOTONIC_EPS = 1e-4
+#: Minimum gray-axis OKLab lightness slope (continuous units) after projection; the
+#: per-node step is MONOTONIC_EPS / (N - 1). Keeps ramps from flattening into posterization.
+MONOTONIC_EPS = 0.08
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,7 @@ def enforce_neutral_monotonic(
     fixed_total = 0
     for _ in range(4):
         lum = gray_axis_lightness(out)
-        ramp = np.arange(n) * eps
+        ramp = np.arange(n) * eps / (n - 1)
         target = isotonic_increasing(lum - ramp) + ramp
         corr = target - lum
         bad = int(np.sum(np.abs(corr) > 1e-9))
@@ -152,20 +153,32 @@ def _smoothness_weight(smoothness: float, size: int) -> float:
 
 
 def _normal_equations(
-    x: FloatArray, y: FloatArray, size: int, smoothness: float
+    x: FloatArray,
+    y: FloatArray,
+    size: int,
+    smoothness: float,
+    sample_weight: FloatArray | None = None,
 ) -> tuple[sparse.csr_matrix, FloatArray]:
     n = x.shape[0]
+    s = np.ones(n) if sample_weight is None else sample_weight / np.mean(sample_weight)
     w = trilinear_weights(x, size)
+    ws = sparse.diags(s) @ w
     lap = laplacian_3d(size)
     lam = _smoothness_weight(smoothness, size)
-    a = (w.T @ w) / n + lam * (lap.T @ lap) + RIDGE * sparse.identity(size**3)
-    rhs = np.asarray(w.T @ (y - x)) / n
+    a = (w.T @ ws) / n + lam * (lap.T @ lap) + RIDGE * sparse.identity(size**3)
+    rhs = np.asarray(ws.T @ (y - x)) / n
     return sparse.csr_matrix(a), rhs
 
 
-def _fit_lattice(x: FloatArray, y: FloatArray, size: int, smoothness: float) -> FloatArray:
+def _fit_lattice(
+    x: FloatArray,
+    y: FloatArray,
+    size: int,
+    smoothness: float,
+    sample_weight: FloatArray | None = None,
+) -> FloatArray:
     """Solve the regularized normal equations exactly (sparse LU, one factorization)."""
-    a, rhs = _normal_equations(x, y, size, smoothness)
+    a, rhs = _normal_equations(x, y, size, smoothness, sample_weight)
     solve = splinalg.factorized(sparse.csc_matrix(a))
     d = np.stack([solve(rhs[:, c]) for c in range(3)], axis=-1)
     return np.asarray(lattice_coords(size) + d.reshape(size, size, size, 3), dtype=np.float64)
@@ -232,7 +245,13 @@ def _fit_rbf(x: FloatArray, y: FloatArray, size: int, smoothness: float) -> Floa
 
 
 def _fit_neural(
-    x: FloatArray, y: FloatArray, size: int, smoothness: float, steps: int = 400, seed: int = 0
+    x: FloatArray,
+    y: FloatArray,
+    size: int,
+    smoothness: float,
+    steps: int = 400,
+    seed: int = 0,
+    sample_weight: FloatArray | None = None,
 ) -> FloatArray:
     try:
         import torch
@@ -243,6 +262,8 @@ def _fit_neural(
     device = "cuda" if torch.cuda.is_available() else "cpu"
     xt = torch.as_tensor(np.clip(x, 0, 1), dtype=torch.float32, device=device)
     rt = torch.as_tensor(y - x, dtype=torch.float32, device=device)
+    sw_np = np.ones(x.shape[0]) if sample_weight is None else sample_weight / np.mean(sample_weight)
+    sw = torch.as_tensor(sw_np, dtype=torch.float32, device=device)
     delta = torch.zeros((size, size, size, 3), dtype=torch.float32, device=device)
     delta.requires_grad_(True)
     opt = torch.optim.Adam([delta], lr=0.02)
@@ -278,7 +299,7 @@ def _fit_neural(
 
     for _ in range(steps):
         opt.zero_grad()
-        data = torch.mean(torch.sum((interp(delta) - rt) ** 2, dim=1))
+        data = torch.mean(sw * torch.sum((interp(delta) - rt) ** 2, dim=1))
         smooth = torch.sum(laplacian(delta) ** 2) / 3.0
         ridge = RIDGE * torch.sum(delta**2) / 3.0
         loss = data + lam * smooth + ridge
@@ -298,6 +319,7 @@ def fit_lut(
     title: str = "",
     seed: int = 0,
     control_size: int = CONTROL_SIZE,
+    sample_weight: FloatArray | None = None,
 ) -> FitResult:
     """Fit a smooth LUT mapping sRGB samples ``x`` (n, 3) to ``y`` (n, 3).
 
@@ -305,6 +327,9 @@ def fit_lut(
     sparse solve, about 0.3 s at 17^3) and upsample it with cubic B-splines; the RBF solver
     is evaluated directly at ``size``. Pass ``control_size=size`` for a full-resolution
     solve (slower: a 33^3 direct solve takes tens of seconds).
+
+    ``sample_weight`` (n,) scales each pair's data-term importance in the lattice and
+    neural solvers; the pipeline uses it to hold protected skin tones tightly.
     """
     x = np.asarray(x, dtype=np.float64).reshape(-1, 3)
     y = np.asarray(y, dtype=np.float64).reshape(-1, 3)
@@ -315,16 +340,24 @@ def fit_lut(
     if not 2 <= size <= 256:
         raise ValueError("size must be in [2, 256]")
     t0 = time.perf_counter()
+    if sample_weight is not None:
+        sample_weight = np.asarray(sample_weight, dtype=np.float64).reshape(-1)
+        if sample_weight.shape[0] != x.shape[0] or np.any(sample_weight < 0):
+            raise ValueError("sample_weight must be non-negative with one entry per sample")
+        if not np.any(sample_weight > 0):
+            raise ValueError("sample_weight must have at least one positive entry")
     if not 2 <= control_size <= 65:
         raise ValueError("control_size must be in [2, 65]")
     ctrl = min(size, control_size)
     x = np.clip(x, 0.0, 1.0)
     if method == "lattice":
-        table = upsample_cubic(_fit_lattice(x, y, ctrl, smoothness), size)
+        table = upsample_cubic(_fit_lattice(x, y, ctrl, smoothness, sample_weight), size)
     elif method == "rbf":
         table = _fit_rbf(x, y, size, smoothness)
     elif method == "neural":
-        table = upsample_cubic(_fit_neural(x, y, ctrl, smoothness, seed=seed), size)
+        table = upsample_cubic(
+            _fit_neural(x, y, ctrl, smoothness, seed=seed, sample_weight=sample_weight), size
+        )
     else:
         raise ValueError(f"unknown method {method!r}; use 'lattice', 'rbf' or 'neural'")
     corrections = 0

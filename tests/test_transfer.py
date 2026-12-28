@@ -114,14 +114,44 @@ def test_skin_protection_reduces_skin_shift(clouds):
     src, ref = clouds
     free = transfer.transfer_colors(src, ref, transfer.TransferConfig(protect_skin=0.0))
     safe = transfer.transfer_colors(src, ref, transfer.TransferConfig(protect_skin=0.9))
+    n = free.source_lab.shape[0]
+    # Protection densifies the skin locus with extra samples appended after the originals.
+    assert safe.source_lab.shape[0] > n
+    np.testing.assert_allclose(safe.source_lab[:n], free.source_lab)
     skin = free.skin_weights > 0.6
     assert skin.sum() > 100
+    s_out = safe.output_lab[:n]
     shift_free = np.linalg.norm(free.output_lab[skin] - free.source_lab[skin], axis=1).mean()
-    shift_safe = np.linalg.norm(safe.output_lab[skin] - safe.source_lab[skin], axis=1).mean()
+    shift_safe = np.linalg.norm(s_out[skin] - free.source_lab[skin], axis=1).mean()
     assert shift_safe < 0.4 * shift_free
     # Non-skin colours are transferred just as strongly.
     other = free.skin_weights < 0.01
-    np.testing.assert_allclose(free.output_lab[other], safe.output_lab[other], atol=2e-3)
+    np.testing.assert_allclose(free.output_lab[other], s_out[other], atol=2e-3)
+
+
+def test_skin_locus_samples_are_skin():
+    s = transfer.skin_locus_samples(2000, seed=1)
+    assert s.shape[0] > 1000
+    w = color.skin_weight(color.srgb_to_oklab(s))
+    assert np.median(w) > 0.5
+
+
+def test_displacement_at_recovers_constant_field():
+    rng = np.random.default_rng(2)
+    src = rng.uniform(0, 1, size=(500, 3))
+    delta = np.tile([0.1, -0.02, 0.03], (500, 1))
+    q = rng.uniform(0, 1, size=(20, 3))
+    np.testing.assert_allclose(transfer.displacement_at(q, src, delta), delta[:20], atol=1e-12)
+
+
+def test_densify_can_be_disabled(clouds):
+    src, ref = clouds
+    res = transfer.transfer_colors(
+        src, ref, transfer.TransferConfig(protect_skin=0.8, skin_densify=0.0)
+    )
+    assert res.source_lab.shape[0] == src.shape[0]
+    with pytest.raises(ValueError):
+        transfer.TransferConfig(skin_densify=-0.1)
 
 
 def test_output_srgb_is_clipped(clouds):

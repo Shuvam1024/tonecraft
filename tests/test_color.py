@@ -177,3 +177,23 @@ def test_skin_weight_is_smooth():
 
 def test_to_hex():
     assert color.to_hex([[1, 0, 0], [0, 0.5, 1]]) == ["#ff0000", "#0080ff"]
+
+
+def test_max_chroma_and_soft_gamut_map():
+    rng = np.random.default_rng(7)
+    lch = np.stack(
+        [rng.uniform(0.2, 0.9, 500), rng.uniform(0, 0.4, 500), rng.uniform(0, 360, 500)], -1
+    )
+    lab = color.oklch_to_oklab(lch)
+    mapped = color.soft_gamut_map(lab)
+    rgb = color.oklab_to_srgb(mapped)
+    assert rgb.min() > -1e-6 and rgb.max() < 1 + 1e-6
+    out = color.oklab_to_oklch(mapped)
+    np.testing.assert_allclose(out[:, 0], lch[:, 0], atol=1e-9)
+    hue_err = (out[:, 2] - lch[:, 2] + 180) % 360 - 180
+    assert np.max(np.abs(hue_err[out[:, 1] > 1e-3])) < 1e-6
+    # In-gamut, low-chroma colours are untouched.
+    gray = color.srgb_to_oklab([[0.4, 0.42, 0.45]])
+    np.testing.assert_allclose(color.soft_gamut_map(gray), gray, atol=1e-12)
+    with pytest.raises(ValueError):
+        color.soft_gamut_map(lab, knee=1.0)

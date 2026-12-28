@@ -146,3 +146,20 @@ def test_fit_validation(pairs):
         fitter.fit_lut(x, y, method="spline")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         fitter.fit_lut(x, y, control_size=1)
+
+
+def test_sample_weight_pulls_fit_towards_weighted_samples():
+    rng = np.random.default_rng(4)
+    x = rng.uniform(0, 1, size=(4000, 3))
+    y = x.copy()
+    near = np.linalg.norm(x - 0.5, axis=1) < 0.15
+    y[near] = np.clip(x[near] + 0.2, 0, 1)
+    probe = np.array([[0.5, 0.5, 0.5]])
+    plain = fitter.fit_lut(x, y, size=9, smoothness=1.0, monotonic=False)
+    weights = np.where(near, 20.0, 1.0)
+    heavy = fitter.fit_lut(x, y, size=9, smoothness=1.0, monotonic=False, sample_weight=weights)
+    assert heavy.lut(probe)[0, 0] > plain.lut(probe)[0, 0]
+    with pytest.raises(ValueError):
+        fitter.fit_lut(x, y, sample_weight=np.ones(3))
+    with pytest.raises(ValueError):
+        fitter.fit_lut(x, y, sample_weight=np.zeros(4000))
