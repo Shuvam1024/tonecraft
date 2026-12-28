@@ -237,18 +237,18 @@ def _prepare(
     return lut.table, base, frac, shape
 
 
-def _corner(table: FloatArray, base: NDArray[np.intp], dr: int, dg: int, db: int) -> FloatArray:
-    return table[base[:, 0] + dr, base[:, 1] + dg, base[:, 2] + db]
-
-
 def apply_trilinear(lut: Lut3D, rgb: ArrayLike) -> FloatArray:
     """Apply a LUT with trilinear interpolation (8 corners per cell)."""
     table, base, f, shape = _prepare(lut, rgb)
+    n = table.shape[0]
+    flat = table.reshape(-1, 3)
+    i0 = (base[:, 0] * n + base[:, 1]) * n + base[:, 2]
     fr, fg, fb = f[:, 0:1], f[:, 1:2], f[:, 2:3]
-    c00 = _corner(table, base, 0, 0, 0) * (1 - fr) + _corner(table, base, 1, 0, 0) * fr
-    c01 = _corner(table, base, 0, 0, 1) * (1 - fr) + _corner(table, base, 1, 0, 1) * fr
-    c10 = _corner(table, base, 0, 1, 0) * (1 - fr) + _corner(table, base, 1, 1, 0) * fr
-    c11 = _corner(table, base, 0, 1, 1) * (1 - fr) + _corner(table, base, 1, 1, 1) * fr
+    sr, sg = n * n, n
+    c00 = flat[i0] * (1 - fr) + flat[i0 + sr] * fr
+    c01 = flat[i0 + 1] * (1 - fr) + flat[i0 + sr + 1] * fr
+    c10 = flat[i0 + sg] * (1 - fr) + flat[i0 + sr + sg] * fr
+    c11 = flat[i0 + sg + 1] * (1 - fr) + flat[i0 + sr + sg + 1] * fr
     c0 = c00 * (1 - fg) + c10 * fg
     c1 = c01 * (1 - fg) + c11 * fg
     out = c0 * (1 - fb) + c1 * fb
@@ -258,44 +258,27 @@ def apply_trilinear(lut: Lut3D, rgb: ArrayLike) -> FloatArray:
 def apply_tetrahedral(lut: Lut3D, rgb: ArrayLike) -> FloatArray:
     """Apply a LUT with tetrahedral interpolation (4 vertices of one of 6 tetrahedra).
 
-    All six tetrahedra share the cell's main diagonal, so neutral inputs are interpolated
-    purely from neutral-axis nodes.
+    The cell is split into six tetrahedra that all share its main diagonal. Sorting the
+    fractional coordinates picks the tetrahedron: its vertices are reached by stepping from
+    the base corner along the axis with the largest fraction, then the second largest, then
+    the last, with barycentric weights ``1 - f1, f1 - f2, f2 - f3, f3``. Neutral inputs are
+    therefore interpolated purely from neutral-axis nodes.
     """
     table, base, f, shape = _prepare(lut, rgb)
-    fr, fg, fb = f[:, 0:1], f[:, 1:2], f[:, 2:3]
-    c000 = _corner(table, base, 0, 0, 0)
-    c111 = _corner(table, base, 1, 1, 1)
-    c100 = _corner(table, base, 1, 0, 0)
-    c010 = _corner(table, base, 0, 1, 0)
-    c001 = _corner(table, base, 0, 0, 1)
-    c110 = _corner(table, base, 1, 1, 0)
-    c101 = _corner(table, base, 1, 0, 1)
-    c011 = _corner(table, base, 0, 1, 1)
-
-    out = np.empty_like(c000)
-    r_ge_g = fr >= fg
-    g_ge_b = fg >= fb
-    r_ge_b = fr >= fb
-
-    cases = [
-        # (mask, first vertex, second vertex, weights (w1, w2, w3))
-        (r_ge_g & g_ge_b, c100, c110, (fr, fg, fb)),
-        (r_ge_g & ~g_ge_b & r_ge_b, c100, c101, (fr, fb, fg)),
-        (r_ge_g & ~g_ge_b & ~r_ge_b, c001, c101, (fb, fr, fg)),
-        (~r_ge_g & ~g_ge_b, c001, c011, (fb, fg, fr)),
-        (~r_ge_g & g_ge_b & ~r_ge_b, c010, c011, (fg, fb, fr)),
-        (~r_ge_g & g_ge_b & r_ge_b, c010, c110, (fg, fr, fb)),
-    ]
-    for mask, v1, v2, (w1, w2, w3) in cases:
-        m = mask[:, 0]
-        if not np.any(m):
-            continue
-        out[m] = (
-            c000[m]
-            + w1[m] * (v1[m] - c000[m])
-            + w2[m] * (v2[m] - v1[m])
-            + w3[m] * (c111[m] - v2[m])
-        )
+    n = table.shape[0]
+    flat = table.reshape(-1, 3)
+    strides = np.array([n * n, n, 1], dtype=np.intp)
+    order = np.argsort(-f, axis=1, kind="stable")
+    fs = np.take_along_axis(f, order, axis=1)
+    i0 = base @ strides
+    i1 = i0 + strides[order[:, 0]]
+    i2 = i1 + strides[order[:, 1]]
+    i3 = i0 + strides.sum()
+    w0 = 1.0 - fs[:, 0:1]
+    w1 = fs[:, 0:1] - fs[:, 1:2]
+    w2 = fs[:, 1:2] - fs[:, 2:3]
+    w3 = fs[:, 2:3]
+    out = w0 * flat[i0] + w1 * flat[i1] + w2 * flat[i2] + w3 * flat[i3]
     return out.reshape(shape)
 
 
