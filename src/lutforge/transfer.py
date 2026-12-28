@@ -32,6 +32,10 @@ class TransferConfig:
         protect_skin: in [0, 1]; how strongly skin-tone colours resist the transfer.
         skin_densify: extra skin-locus samples (fraction of the source count) added when
             protecting skin, so the fitted LUT is constrained across the whole skin locus.
+        neutral_densify: extra gray-axis samples (fraction of the source count) so the whole
+            neutral ramp is constrained, including levels the photos do not contain.
+        anchor_tones: in [0, 1]; how strongly pure black and white keep their lightness, so
+            a reference without deep shadows does not lift the blacks of every graded photo.
         seed: random seed for the rotations.
     """
 
@@ -41,6 +45,8 @@ class TransferConfig:
     chroma_strength: float = 1.0
     protect_skin: float = 0.0
     skin_densify: float = 0.15
+    neutral_densify: float = 0.02
+    anchor_tones: float = 1.0
     seed: int = 0
 
     def __post_init__(self) -> None:
@@ -50,8 +56,10 @@ class TransferConfig:
             raise ValueError("relaxation must be in (0, 1]")
         if not 0.0 <= self.protect_skin <= 1.0:
             raise ValueError("protect_skin must be in [0, 1]")
-        if self.skin_densify < 0:
-            raise ValueError("skin_densify must be non-negative")
+        if not 0.0 <= self.anchor_tones <= 1.0:
+            raise ValueError("anchor_tones must be in [0, 1]")
+        if self.skin_densify < 0 or self.neutral_densify < 0:
+            raise ValueError("densify fractions must be non-negative")
         if self.luma_strength < 0 or self.chroma_strength < 0:
             raise ValueError("strengths must be non-negative")
 
@@ -178,6 +186,15 @@ def displacement_at(
     return np.asarray(np.einsum("nk,nkd->nd", w, delta[idx]), dtype=np.float64)
 
 
+def tone_anchor_weight(lightness: FloatArray, anchor: float = 1.0) -> FloatArray:
+    """Smooth weight that fades lightness displacement to zero at pure black and white."""
+    lum = np.clip(lightness, 0.0, 1.0)
+    lo = np.clip(lum / 0.25, 0.0, 1.0)
+    hi = np.clip((1.0 - lum) / 0.08, 0.0, 1.0)
+    g = (lo * lo * (3 - 2 * lo)) * (hi * hi * (3 - 2 * hi))
+    return np.asarray(1.0 - anchor * (1.0 - g), dtype=np.float64)
+
+
 def transfer_colors(
     source_rgb: FloatArray, reference_rgb: FloatArray, config: TransferConfig | None = None
 ) -> TransferResult:
@@ -192,6 +209,15 @@ def transfer_colors(
     ref = srgb_to_oklab(np.asarray(reference_rgb, dtype=np.float64).reshape(-1, 3))
     moved = sliced_ot(src, ref, cfg.iterations, cfg.relaxation, cfg.seed)
     swd_before = sliced_wasserstein(src, ref)
+    if cfg.neutral_densify > 0:
+        # Pin the full gray axis (pure black to pure white): photos rarely contain every
+        # level, and unconstrained ends would otherwise be extrapolated from midtones.
+        k = max(64, int(cfg.neutral_densify * src.shape[0]))
+        t = np.linspace(0.0, 1.0, k)
+        ramp = srgb_to_oklab(np.stack([t, t, t], axis=-1))
+        ramp_moved = ramp + displacement_at(ramp, src, moved - src)
+        src = np.concatenate([src, ramp])
+        moved = np.concatenate([moved, ramp_moved])
     if cfg.protect_skin > 0 and cfg.skin_densify > 0:
         # Densify the skin locus so the fitted lattice is pinned by protected targets there
         # instead of inheriting large displacements from neighbouring (unprotected) colours.
@@ -200,7 +226,7 @@ def transfer_colors(
         src = np.concatenate([src, extra])
         moved = np.concatenate([moved, extra_moved])
     delta = moved - src
-    delta[:, 0] *= cfg.luma_strength
+    delta[:, 0] *= cfg.luma_strength * tone_anchor_weight(src[:, 0], cfg.anchor_tones)
     delta[:, 1:] *= cfg.chroma_strength
     w = skin_weight(src)
     keep = 1.0 - cfg.protect_skin * w

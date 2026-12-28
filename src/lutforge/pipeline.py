@@ -37,6 +37,7 @@ class ExtractOptions:
     luma_strength: float = 1.0
     chroma_strength: float = 1.0
     iterations: int = 24
+    anchor_tones: float = 1.0
     method: Method = "lattice"
     max_samples: int = 60_000
     seed: int = 0
@@ -107,6 +108,7 @@ def extract_lut(
         luma_strength=opts.luma_strength,
         chroma_strength=opts.chroma_strength,
         protect_skin=opts.protect_skin,
+        anchor_tones=opts.anchor_tones,
         seed=opts.seed,
     )
     tr = transfer_colors(src, ref, cfg)

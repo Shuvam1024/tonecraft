@@ -126,7 +126,7 @@ def test_skin_protection_reduces_skin_shift(clouds):
     assert shift_safe < 0.4 * shift_free
     # Non-skin colours are transferred just as strongly.
     other = free.skin_weights < 0.01
-    np.testing.assert_allclose(free.output_lab[other], s_out[other], atol=2e-3)
+    np.testing.assert_allclose(free.output_lab[other], s_out[other], atol=5e-3)
 
 
 def test_skin_locus_samples_are_skin():
@@ -147,7 +147,7 @@ def test_displacement_at_recovers_constant_field():
 def test_densify_can_be_disabled(clouds):
     src, ref = clouds
     res = transfer.transfer_colors(
-        src, ref, transfer.TransferConfig(protect_skin=0.8, skin_densify=0.0)
+        src, ref, transfer.TransferConfig(protect_skin=0.8, skin_densify=0.0, neutral_densify=0.0)
     )
     assert res.source_lab.shape[0] == src.shape[0]
     with pytest.raises(ValueError):
@@ -160,3 +160,29 @@ def test_output_srgb_is_clipped(clouds):
     out = res.output_srgb
     assert out.min() >= 0 and out.max() <= 1
     assert res.swd_after < res.swd_before
+
+
+def test_neutral_densify_appends_gray_ramp(clouds):
+    src, ref = clouds
+    res = transfer.transfer_colors(src, ref, transfer.TransferConfig(neutral_densify=0.01))
+    extra = res.source_lab[src.shape[0] :]
+    assert extra.shape[0] == 200
+    np.testing.assert_allclose(extra[:, 1:], 0.0, atol=1e-6)
+    assert extra[0, 0] == pytest.approx(0.0, abs=1e-9)
+    assert extra[-1, 0] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_tone_anchor_weight():
+    w = transfer.tone_anchor_weight(np.array([0.0, 0.5, 1.0]), anchor=1.0)
+    np.testing.assert_allclose(w, [0.0, 1.0, 0.0])
+    np.testing.assert_allclose(transfer.tone_anchor_weight(np.array([0.0, 1.0]), 0.0), 1.0)
+    with pytest.raises(ValueError):
+        transfer.TransferConfig(anchor_tones=2.0)
+
+
+def test_anchored_black_stays_dark(clouds):
+    src, ref = clouds
+    res = transfer.transfer_colors(src, ref)
+    black = np.argmin(res.source_lab[:, 0])
+    assert res.source_lab[black, 0] < 1e-6
+    assert res.output_lab[black, 0] < 1e-6

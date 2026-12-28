@@ -339,7 +339,7 @@ def reference(name: str, h: int = 400, w: int = 600, seed: int = 1) -> FloatArra
     """A graded reference photo with a distinctive look (one of :data:`REFERENCES`)."""
     if name == "teal-orange":
         base = landscape(h, w, seed)
-        return _grade(base * 0.8, (-0.07, -0.05), (0.035, 0.06), 1.2, 1.0)
+        return _grade(base**2.2, (-0.07, -0.05), (0.035, 0.06), 1.3, 1.0)
     if name == "moody-forest":
         base = landscape(h, w, seed)
         return _grade(base, (-0.03, 0.012), (0.0, 0.02), 0.85, 0.7, lift=0.06)
