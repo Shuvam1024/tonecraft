@@ -4,47 +4,46 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**Turn any reference photo into a smooth, skin-tone-safe 3D LUT (`.cube`) you can drop into Lightroom, Photoshop, Capture One, DaVinci Resolve or Premiere.**
+**Auto colour calibration, grading and mixing for photographers and creatives.**
 
-tonecraft learns a colour grade from one photo (or a moodboard), transfers it in the perceptual
-OKLab colour space with iterative sliced optimal transport, fits it to a regularized 3D lattice so it
-never bands or posterizes, and bakes it into a standard `.cube` file. It also audits any LUT for banding,
-clipping and skin-tone drift, extracts palettes, blends and chains LUTs, and ships four film-inspired looks.
+Point tonecraft at a photo, a folder or a whole shoot. It fixes white balance and exposure in
+one click and explains what it changed. It makes every frame of a shoot match, recommends
+looks that suit each scene, and lets you fine-tune any colour with a perceptual mixer, all on
+your own machine. There's also a local browser **Color Studio** with a before/after wipe.
+If you also want the grade in Lightroom, Resolve or Premiere, export it as a `.cube` LUT.
 
-![Before/after grades](docs/assets/before_after_grades.png)
+![Auto calibration](docs/assets/auto_calibrate.png)
 
-## Why
+## What it does
 
-Colour-transfer tricks (histogram matching, Reinhard mean/std transfer) produce muddy greys, posterized
-gradients and orange or green faces. LUTs made by hand take hours. tonecraft treats look transfer as a
-measurable optimization problem:
-
-- **Perceptual transport.** Colours are matched in OKLab with iterative sliced optimal transport, so the
-  grade moves the whole colour *distribution* rather than one channel at a time.
-- **Skin-tone protection.** A soft skin-locus weight (Fitzpatrick I–VI) holds faces near their original hue
-  and lightness while the rest of the image takes the look.
-- **Smooth by construction.** The lattice is fitted with a Laplacian smoothness prior and a monotonic
-  neutral axis, so gradients like skies stay clean and greys stay grey.
-- **Honest diagnostics.** Every LUT gets a health report: banding risk, curvature, gamut clipping, gray-axis
-  tint and reversals, and CIEDE2000 drift on ColorChecker and skin patches.
+| | Command | What you get |
+| --- | --- | --- |
+| **Auto-calibrate** | `tonecraft auto` | White balance and colour-cast removal, exposure, highlight roll-off, shadow lift and local contrast, plus an audit such as *"Neutralized a warm cast: ~3339K -> ~5307K"* |
+| **Match a shoot** | `tonecraft match-shoot` | Camera auto-WB and exposure drift removed across a folder, matched to a hero photo or to the whole shoot |
+| **Suggest looks** | `tonecraft suggest` | Scene analysis (skin, light, mood, palette, harmony) and six curated looks ranked for this photo, with reasons |
+| **Grade** | `tonecraft grade` | Apply (or blend) looks; with no `--look`, the top recommendation is used |
+| **Mix** | `tonecraft mix` | Selective OKLCh colour mixer (skin, reds ... magentas), warmth, tint, vibrance, contrast, split toning, skin protection |
+| **Match a reference** | `tonecraft match` | Make photos take on the colours of a reference photo or moodboard (sliced optimal transport, skin-safe) |
+| **Color Studio** | `tonecraft studio` | Local browser app: drop a photo, Auto-Calibrate, browse recommended looks, tweak live, drag the before/after wipe, download JPEG/PNG or `.cube` |
+| **Pro export** | `tonecraft export-lut`, `tonecraft lut ...` | Bake any grade into a `.cube` 3D LUT; inspect, apply, blend or chain existing LUTs |
 
 ## Results
 
-All numbers come from `tonecraft demo` / `tonecraft.viz.make_all_figures()` on the built-in procedural
-scenes (single-threaded NumPy, measured on an x86-64 Linux machine) and are reproducible on any machine.
+Every number below is reproducible with `tonecraft demo`. It uses procedural scenes with
+known ground truth (single-threaded NumPy on an x86-64 Linux machine).
 
-| What | Result |
+| Workflow | Result |
 | --- | --- |
-| Look transfer (one teal-and-orange reference) | colour distance to the reference (sliced Wasserstein, OKLab) **0.083 → 0.022 (−74%)** |
-| Skin-tone protection (12 Fitzpatrick I–VI patches, lit and shaded) | mean CIEDE2000 skin drift **25.9 → 12.2 (−53%)** under the same strong grade |
-| Laplacian regularization (default `--smoothness 0.15`) | lattice curvature **71.4 → 2.8 (25× smoother)**, banding risk **100 → 0**, while fit error stays flat (RMSE 0.038 → 0.037) |
-| Tetrahedral vs trilinear interpolation (17³ LUT, neutral ramp) | mean ΔE00 vs the analytic look **0.050 vs 0.337 (6.7× lower)**, and **zero** colour tint on greys |
-| Grading throughput | **4.3 MP/s** tetrahedral, 3.0 MP/s trilinear (one thread, pure NumPy) |
-| End-to-end extraction (reference → `.cube`) | **3.2 s** (17³), **3.6 s** (33³), **3.5 s** (65³) |
+| Auto calibration, 24 simulated camera errors (tungsten, shade, fluorescent, magenta, -0.8 to +0.5 EV) on 4 scenes | Mean error vs. ground truth **7.8 -> 4.0 dE00 (-49%)**. The ColorChecker scene drops 7.0 -> 2.6 |
+| Golden-hour guard | Keeps **81%** of intentional warm light, vs. 66% without the guard |
+| Shoot consistency (6-frame shoots with random auto-WB/exposure drift, anchor = frame 1) | Error vs. ground truth **9.3 -> 1.2 dE00** (portrait) and **11.3 -> 1.9 dE00** (landscape). Exposure spread **0.46 -> 0.001 EV** |
+| Look recommender | Picks `warm-portra` for the portrait, `crisp-velvia` for the landscape and `night-halation` for the night street |
+| Reference match (one teal-and-orange reference) | Colour distance to reference **0.083 -> 0.022 (-74%)**. Skin drift under the strong grade **25.9 -> 12.2 dE00** with skin protection |
+| Speed | Look grading ~4.8 MP/s. Studio preview re-render ~0.7 s for the full recipe (auto + look + mix). `.cube` export of a 33^3 look in about 3 s from a reference |
 
-![LUT diagnostics dashboard](docs/assets/lut_diagnostics_dashboard.png)
+![Shoot consistency](docs/assets/shoot_consistency.png)
 
-![Interpolation and fitting benchmark](docs/assets/interpolation_and_fit_benchmark.png)
+![Look recommender](docs/assets/look_recommender.png)
 
 ## Quickstart
 
@@ -52,97 +51,98 @@ scenes (single-threaded NumPy, measured on an x86-64 Linux machine) and are repr
 git clone https://github.com/Shuvam1024/tonecraft.git
 cd tonecraft
 python -m venv .venv && source .venv/bin/activate
-pip install -e .            # add ".[dev]" for tests and linters, ".[neural]" for the PyTorch fitter
+pip install -e .            # add ".[dev]" for tests and linters
 
-tonecraft demo               # scenes, an extracted look, 4 presets, reports, figures and viewer.html
+tonecraft studio            # opens the Color Studio at http://127.0.0.1:8765
+tonecraft demo              # every workflow on built-in scenes + figures + viewer.html
 ```
-
-Open `tonecraft-demo/viewer.html` for an offline before/after split-slider over every look, with
-each LUT's health report beside it.
 
 ## CLI
 
 ```bash
-# learn a look from a reference photo (or a folder of them) and bake a 33^3 .cube
-tonecraft extract --reference golden_hour.jpg --out golden.cube
+# one-click auto calibration (file or folder), with an audit of what changed
+tonecraft auto IMG_2041.jpg --out fixed.jpg
+tonecraft auto shoot/ --out calibrated/ --json
 
-# match your own photos to the reference rather than a neutral calibration set
-tonecraft extract --reference moodboard/ --source my_shoot/ --out mood.cube --protect-skin 0.8
+# make a whole shoot consistent: match a hero frame, or neutralize the shared balance
+tonecraft match-shoot wedding/ --out matched/ --anchor IMG_0007.jpg
+tonecraft match-shoot street/ --out matched/ --neutral
 
-# grade one photo or a whole folder (tetrahedral interpolation by default)
-tonecraft apply --lut golden.cube --input my_shoot/ --out graded/ --strength 0.8
+# what looks suit this photo? (optionally write an offline before/after page)
+tonecraft suggest portrait.jpg --compare suggestions.html
 
-# audit any .cube (yours or downloaded); --strict exits 2 when the verdict is "risky"
-tonecraft inspect golden.cube
-tonecraft inspect some_downloaded_look.cube --json --strict
+# grade: recommended look by default, or pick, blend and auto-calibrate first
+tonecraft grade portrait.jpg --out graded.jpg
+tonecraft grade shoot/ --out graded/ --auto --look moody-cinema --strength 0.8 --blend silver-mono --blend-weight 0.2
 
-# blend two looks, or chain them: second(first(x))
-tonecraft blend golden.cube mood.cube --weight 0.3 --out blend.cube
-tonecraft chain golden.cube silver.cube --out golden_then_mono.cube
+# selective colour mixer and split toning
+tonecraft mix beach.jpg --out mixed.jpg --band blues=-8,1.2 --band greens=10,0.85 \
+  --shadows 220:0.35 --highlights 60:0.25 --vibrance 0.2 --skin-protect 0.6
 
-# dominant perceptual palette and colour harmony
-tonecraft palette golden_hour.jpg --colors 6
+# match the colours of a reference photo or moodboard folder
+tonecraft match my_photo.jpg --reference moodboard/ --out matched.jpg
 
-# built-in film-inspired looks
-tonecraft preset --list
-tonecraft preset warm-portra --size 65 --out portra.cube
-
-# interactive before/after HTML for any LUTs on any photos
-tonecraft preview --lut golden.cube portra.cube --input my_shoot/ --out preview.html
+# pro: export any grade as a .cube 3D LUT, and work with existing LUTs
+tonecraft export-lut --look warm-portra --warmth 0.1 --out portra.cube
+tonecraft export-lut --reference golden_hour.jpg --size 65 --out golden.cube
+tonecraft lut inspect downloaded_look.cube --strict
+tonecraft lut apply golden.cube shoot/ --out graded/
 ```
 
-| Command | What it does |
-| --- | --- |
-| `extract` | Reference photo(s) → regularized, skin-safe `.cube` (`--size`, `--smoothness`, `--protect-skin`, `--luma`, `--chroma`, `--method lattice\|rbf\|neural`) |
-| `apply` | Grade images or folders with a LUT (`--strength`, `--interp`, `--quality`) |
-| `inspect` | LUT health report: banding risk, curvature, clipping, gray-axis tint/reversals, skin and ColorChecker ΔE00 |
-| `blend` / `chain` | LUT algebra: weighted blend, opacity, composition |
-| `palette` | Weighted OKLCh palette and harmony classification |
-| `preset` | `warm-portra`, `night-halation`, `crisp-velvia`, `silver-mono` |
-| `preview` | Self-contained before/after split-slider viewer |
-| `demo` | The full pipeline end to end (`--quick`, `--no-figures`) |
+Curated looks (`tonecraft looks`): `warm-portra`, `clean-editorial`, `moody-cinema`,
+`crisp-velvia`, `night-halation`, `silver-mono`.
 
 ### Python API
 
 ```python
-from tonecraft.cube import apply_image, write_cube
-from tonecraft.imageio import load_image
-from tonecraft.inspect import inspect_lut
-from tonecraft.pipeline import ExtractOptions, extract_lut
+from tonecraft.calibrate import auto_calibrate
+from tonecraft.harmonize import harmonize_shoot
+from tonecraft.imageio import load_image, save_image
+from tonecraft.mixer import Mix
+from tonecraft.recipe import Recipe
+from tonecraft.scene import recommend_looks
 
-ref = load_image("golden_hour.jpg")
-result = extract_lut(None, [ref], ExtractOptions(size=33, protect_skin=0.7))
-write_cube(result.lut, "golden.cube")
-print(inspect_lut(result.lut).format_text())
-graded = apply_image(result.lut, load_image("portrait.jpg"), strength=0.8)
+photo = load_image("portrait.jpg")
+auto = auto_calibrate(photo)
+print("\n".join(auto.report))
+
+best = recommend_looks(auto.image, top=1)[0]
+recipe = Recipe(auto=auto.params, look=best.look, mix=Mix(vibrance=0.2).with_band("blues", hue=-8))
+save_image("graded.jpg", recipe.render(photo))
+recipe.to_lut(33)  # same grade as a 3D LUT (local contrast excluded)
 ```
 
 ## How it works
 
-```
-reference photo(s) ─┐
-                    ├─► OKLab samples ─► iterative sliced OT (skin-weighted) ─► colour pairs
-source / neutral ───┘                                                           │
-                                                                                ▼
-        .cube ◄── soft gamut map ◄── monotonic gray axis ◄── Laplacian-regularized lattice fit
-          │
-          ├─► apply (tetrahedral / trilinear)     ├─► inspect (banding, clipping, ΔE00)
-          └─► blend / chain / preview viewer      └─► palette / harmony
-```
+Every command shares one **Recipe** pipeline: **auto calibration -> local contrast ->
+reference match -> look (+ blend) -> colour mix**. Everything except local contrast is a
+per-pixel colour function. It is baked into a lattice once and applied with tetrahedral
+interpolation, so a preview, a 40 MP original and a `.cube` export all get the same grade.
 
-The colour math, `.cube` grammar, fitting objective, module boundaries and trade-offs are documented in
+- **Auto calibration**: Shades-of-Gray plus neutral-highlight illuminant estimation, with
+  two guards. The golden-hour guard uses the mired gap between highlight and shadow light,
+  and the skin guard keeps coherent skin regions inside the skin locus. Exposure is
+  zone-anchored and adapts to low-key scenes. Tone gets a soft highlight shoulder, an OKLab
+  shadow lift, halo-limited local contrast and skin-aware vibrance.
+- **Shoot consistency**: per-photo illuminant, exposure anchor, OKLab tone quantiles and
+  chroma are measured. Each photo gets WB gains, EV, a monotone tone curve and a chroma
+  scale toward an anchor or consensus target, refined in a closed loop.
+- **Recommender**: interpretable scene features and per-look affinities, minus a measured
+  skin-drift penalty. Every suggestion explains itself.
+- **Colour engine**: OKLab/OKLCh and CIEDE2000 throughout. Reference matching uses
+  iterative sliced optimal transport fitted to a Laplacian-regularized lattice with a
+  monotonic grey axis.
+
+The full design, including module boundaries, colour math and trade-offs, is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-| Module | Responsibility |
-| --- | --- |
-| `color.py` | sRGB, linear RGB, OKLab/OKLCh, XYZ, CIELAB, CIEDE2000, skin and ColorChecker targets |
-| `cube.py` | `.cube` parser/writer, tetrahedral and trilinear interpolation, LUT algebra |
-| `transfer.py` | Iterative sliced optimal transport in OKLab with skin protection |
-| `fitter.py` | Laplacian-regularized lattice, RBF and optional neural LUT fitters |
-| `pipeline.py` | `extract_lut` end to end |
-| `inspect.py` / `palette.py` | LUT health reports, split-toning, palettes |
-| `presets.py` | Film-inspired looks defined in OKLCh |
-| `viewer.py` / `viz.py` / `demo.py` / `cli.py` | Viewer, figures and benchmarks, demo, command line |
+### Looks and the colour engine
+
+![Looks](docs/assets/before_after_grades.png)
+
+![Diagnostics](docs/assets/lut_diagnostics_dashboard.png)
+
+![Interpolation and fitting benchmark](docs/assets/interpolation_and_fit_benchmark.png)
 
 ## Development
 
@@ -153,8 +153,9 @@ pytest                       # full suite
 pytest -m "not slow"         # skip the figure-rendering test
 ```
 
-CI runs lint, type-checking and the test suite on Python 3.11 and 3.12, plus an end-to-end
-`tonecraft demo` job that uploads the interactive viewer, LUTs, reports and figures as an artifact.
+CI runs lint, type-checking and the test suite on Python 3.11 and 3.12. It also runs an
+end-to-end `tonecraft demo` and a Color Studio smoke test, and uploads the outputs as an
+artifact.
 
 ## License
 
