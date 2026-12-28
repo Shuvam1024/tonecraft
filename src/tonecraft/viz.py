@@ -162,7 +162,7 @@ def figure_before_after(looks: DemoLooks, path: str | os.PathLike[str], scale: f
         s.set_edgecolor(ACCENT)
         s.set_linewidth(1.5)
     fig.suptitle(
-        "lutforge: one reference photo -> a smooth, skin-safe .cube LUT (plus four film looks)",
+        "tonecraft: one reference photo -> a smooth, skin-safe .cube LUT (plus four film looks)",
         fontsize=13,
         fontweight="bold",
         y=0.995,
@@ -307,7 +307,7 @@ def figure_diagnostics(
     ax.legend(lines, [str(ln.get_label()) for ln in lines], loc="upper right", fontsize=9)
     ax.grid(True, alpha=0.4)
 
-    fig.suptitle("lutforge LUT diagnostics", fontsize=14, fontweight="bold")
+    fig.suptitle("tonecraft LUT diagnostics", fontsize=14, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -373,7 +373,7 @@ def figure_benchmark(
     interp: dict[str, Any] | None = None,
     speed: dict[str, float] | None = None,
 ) -> Path:
-    """Trilinear vs tetrahedral accuracy and lutforge throughput."""
+    """Trilinear vs tetrahedral accuracy and tonecraft throughput."""
     plt = _mpl()
     interp = interp or interpolation_benchmark()
     speed = speed or throughput_benchmark()
@@ -446,7 +446,7 @@ def figure_benchmark(
     ax.set_title("Throughput: grading and LUT extraction")
     ax.grid(True, axis="y", alpha=0.3)
 
-    fig.suptitle("lutforge interpolation and fitting benchmark", fontsize=14, fontweight="bold")
+    fig.suptitle("tonecraft interpolation and fitting benchmark", fontsize=14, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)

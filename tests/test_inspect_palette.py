@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from lutforge import cube, inspect, palette, presets
+from tonecraft import cube, inspect, palette, presets
 
 
 @pytest.fixture(scope="module")

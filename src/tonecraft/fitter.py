@@ -256,7 +256,7 @@ def _fit_neural(
     try:
         import torch
     except ImportError as exc:  # pragma: no cover - exercised only without torch
-        raise ImportError("method='neural' needs PyTorch: pip install 'lutforge[neural]'") from exc
+        raise ImportError("method='neural' needs PyTorch: pip install 'tonecraft[neural]'") from exc
 
     torch.manual_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"

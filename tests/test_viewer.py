@@ -6,7 +6,7 @@ import re
 import numpy as np
 import pytest
 
-from lutforge import cube, presets, samples, viewer
+from tonecraft import cube, presets, samples, viewer
 
 
 @pytest.fixture(scope="module")

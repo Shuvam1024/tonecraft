@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lutforge import color, imageio, samples
+from tonecraft import color, imageio, samples
 
 
 @pytest.mark.parametrize("name", samples.SCENES)

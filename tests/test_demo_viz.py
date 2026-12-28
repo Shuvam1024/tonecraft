@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from lutforge import cli, viz
-from lutforge.demo import run_demo
+from tonecraft import cli, viz
+from tonecraft.demo import run_demo
 
 
 def test_quick_demo_without_figures(tmp_path):

@@ -19,9 +19,9 @@ venv/
 coverage.xml
 htmlcov/
 
-# lutforge outputs
+# tonecraft outputs
 demo-output/
-lutforge-demo/
+tonecraft-demo/
 *.cube.tmp
 
 # OS / editors

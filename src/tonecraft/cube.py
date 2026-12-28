@@ -190,7 +190,7 @@ def _is_number(token: str) -> bool:
 def format_cube(lut: Lut3D, comments: tuple[str, ...] = (), decimals: int = 6) -> str:
     """Serialize a LUT to ``.cube`` text."""
     lines = [f"# {c}" for c in comments]
-    lines.append("# Created with lutforge")
+    lines.append("# Created with tonecraft")
     if lut.title:
         safe = lut.title.replace('"', "'")
         lines.append(f'TITLE "{safe}"')

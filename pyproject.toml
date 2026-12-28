@@ -3,7 +3,7 @@ requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
 
 [project]
-name = "lutforge"
+name = "tonecraft"
 version = "0.1.0"
 description = "Perceptual reference-look transfer and 3D LUT (.cube) engine for photographers: sliced optimal transport in OKLab, regularized lattice fitting, skin-tone-safe grading and LUT diagnostics."
 readme = "README.md"
@@ -39,14 +39,14 @@ dev = [
 ]
 
 [project.scripts]
-lutforge = "lutforge.cli:main"
+tonecraft = "tonecraft.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Shuvam1024/lutforge"
-Issues = "https://github.com/Shuvam1024/lutforge/issues"
+Homepage = "https://github.com/Shuvam1024/tonecraft"
+Issues = "https://github.com/Shuvam1024/tonecraft/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lutforge"]
+packages = ["src/tonecraft"]
 
 [tool.ruff]
 line-length = 100
@@ -59,7 +59,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 # The viewer embeds an HTML/CSS/JS template whose lines are kept readable as-is.
-"src/lutforge/viewer.py" = ["E501"]
+"src/tonecraft/viewer.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

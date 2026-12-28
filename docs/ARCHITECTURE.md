@@ -1,6 +1,6 @@
-# lutforge architecture
+# tonecraft architecture
 
-lutforge turns a reference photo (or a moodboard folder of them) into a smooth,
+tonecraft turns a reference photo (or a moodboard folder of them) into a smooth,
 skin-tone-safe 3D color transform and bakes it into an Adobe/Iridas `.cube` 3D LUT that
 Lightroom, Photoshop, Capture One, DaVinci Resolve, Affinity Photo and OBS can load directly.
 It also audits any `.cube` file, so a photographer can check a downloaded LUT pack for
@@ -108,7 +108,7 @@ flowchart LR
 | `imageio.py` | Load/save 8- and 16-bit images as float32 RGB, folder iteration | Pillow |
 | `viz.py` | Publication figures (Matplotlib, Agg backend) | everything above |
 | `viewer.py` | Self-contained interactive before/after HTML viewer | `imageio`, `inspect` |
-| `cli.py` | `lutforge` command (argparse) | everything above |
+| `cli.py` | `tonecraft` command (argparse) | everything above |
 
 Rules: `color` and `cube` are pure NumPy and know nothing about files on disk or images;
 only `imageio`, `viewer`, `viz` and `cli` touch the filesystem. Matplotlib is imported
@@ -217,7 +217,7 @@ $$
 and the other five orderings are permutations. Why it matters for photographers: for a
 neutral input ($f_r = f_g = f_b$) tetrahedral interpolation touches **only** the diagonal
 nodes, so grays are interpolated purely from gray nodes. Trilinear mixes in off-diagonal
-nodes, so a LUT that saturates colours leaks tint into gray ramps. lutforge implements both
+nodes, so a LUT that saturates colours leaks tint into gray ramps. tonecraft implements both
 fully vectorized (masks over the 6 cases, no Python loops) and benchmarks them in
 `docs/assets/interpolation_and_fit_benchmark.png`.
 

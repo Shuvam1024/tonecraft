@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lutforge import color, cube, fitter, inspect, presets
+from tonecraft import color, cube, fitter, inspect, presets
 
 
 @pytest.mark.parametrize("name", list(presets.PRESETS))

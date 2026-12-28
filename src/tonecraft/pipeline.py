@@ -41,7 +41,7 @@ class ExtractOptions:
     method: Method = "lattice"
     max_samples: int = 60_000
     seed: int = 0
-    title: str = "lutforge look"
+    title: str = "tonecraft look"
 
 
 @dataclass(frozen=True)

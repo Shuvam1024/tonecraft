@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lutforge import cube
-from lutforge.cube import CubeFormatError, Lut3D
+from tonecraft import cube
+from tonecraft.cube import CubeFormatError, Lut3D
 
 
 def random_lut(size: int = 9, seed: int = 0, amount: float = 0.2) -> Lut3D:

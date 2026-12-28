@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lutforge import color, samples, transfer
+from tonecraft import color, samples, transfer
 
 
 @pytest.fixture(scope="module")

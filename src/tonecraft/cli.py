@@ -1,4 +1,4 @@
-"""The ``lutforge`` command-line interface."""
+"""The ``tonecraft`` command-line interface."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     )
     res = extract_lut(sources, refs, opts)
     comments = (
-        f"lutforge {__version__} extract",
+        f"tonecraft {__version__} extract",
         f"reference: {args.reference} ({res.n_reference_images} image(s))",
         f"source: {args.source}; protect_skin={opts.protect_skin}; smoothness={opts.smoothness}",
     )
@@ -157,7 +157,9 @@ def cmd_preset(args: argparse.Namespace) -> int:
         return 0
     lut = preset_lut(args.name, args.size)
     out = args.out or f"{args.name}.cube"
-    path = write_cube(lut, out, (f"lutforge preset {args.name}: {PRESET_DESCRIPTIONS[args.name]}",))
+    path = write_cube(
+        lut, out, (f"tonecraft preset {args.name}: {PRESET_DESCRIPTIONS[args.name]}",)
+    )
     print(f"wrote {path}  [{lut.size}^3]")
     return 0
 
@@ -195,12 +197,12 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="lutforge",
+        prog="tonecraft",
         description=(
             "Perceptual reference-look transfer and 3D LUT (.cube) engine for photographers."
         ),
     )
-    p.add_argument("--version", action="version", version=f"lutforge {__version__}")
+    p.add_argument("--version", action="version", version=f"tonecraft {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
     e = sub.add_parser("extract", help="learn a look from reference photo(s) and bake a .cube LUT")
@@ -275,7 +277,7 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser(
         "demo", help="end-to-end demo: extraction, grading, reports, figures, viewer"
     )
-    d.add_argument("--out", default="lutforge-demo")
+    d.add_argument("--out", default="tonecraft-demo")
     d.add_argument("--quick", action="store_true", help="smaller images and benchmarks")
     d.add_argument("--no-figures", action="store_true", help="skip the PNG figures")
     d.set_defaults(func=cmd_demo)
@@ -288,7 +290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return int(args.func(args))
     except (FileNotFoundError, ValueError) as exc:
-        print(f"lutforge: error: {exc}", file=sys.stderr)
+        print(f"tonecraft: error: {exc}", file=sys.stderr)
         return 1
 
 

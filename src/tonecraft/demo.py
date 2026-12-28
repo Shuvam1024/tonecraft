@@ -1,4 +1,4 @@
-"""End-to-end demo used by ``lutforge demo`` and CI."""
+"""End-to-end demo used by ``tonecraft demo`` and CI."""
 
 from __future__ import annotations
 
@@ -55,7 +55,9 @@ def run_demo(out: Path, quick: bool = False, figures: bool = True) -> dict[str, 
         json.dumps(pal.to_dict(), indent=2), encoding="utf-8"
     )
 
-    descriptions = {"teal-orange-extracted": "learned from one reference photo by lutforge extract"}
+    descriptions = {
+        "teal-orange-extracted": "learned from one reference photo by tonecraft extract"
+    }
     descriptions.update(PRESET_DESCRIPTIONS)
     entries = []
     for name, lut in looks.items():
@@ -63,7 +65,7 @@ def run_demo(out: Path, quick: bool = False, figures: bool = True) -> dict[str, 
             entries.append(
                 make_entry(f"{name} / {sname}", scenes[sname], lut, description=descriptions[name])
             )
-    viewer = write_viewer(entries, out / "viewer.html", title="lutforge demo looks")
+    viewer = write_viewer(entries, out / "viewer.html", title="tonecraft demo looks")
 
     summary: dict[str, Any] = {
         "viewer": str(viewer),

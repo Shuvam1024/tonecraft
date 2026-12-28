@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lutforge import cube, imageio, inspect, pipeline, samples
+from tonecraft import cube, imageio, inspect, pipeline, samples
 
 
 @pytest.fixture(scope="module")
@@ -30,8 +30,8 @@ def test_extract_from_neutral_source(teal_ref):
 
 
 def test_extract_moves_graded_image_towards_reference(teal_ref):
-    from lutforge.color import srgb_to_oklab
-    from lutforge.transfer import sample_pixels, sliced_wasserstein
+    from tonecraft.color import srgb_to_oklab
+    from tonecraft.transfer import sample_pixels, sliced_wasserstein
 
     src = samples.landscape(120, 180, seed=4)
     res = pipeline.extract_lut([src], [teal_ref], opts(protect_skin=0.0))

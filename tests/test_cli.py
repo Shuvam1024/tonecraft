@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from lutforge import cli, cube, imageio, samples
+from tonecraft import cli, cube, imageio, samples
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +28,7 @@ def test_version_and_help(capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["--version"])
     assert e.value.code == 0
-    assert "lutforge" in capsys.readouterr().out
+    assert "tonecraft" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         cli.main([])
 
@@ -208,7 +208,7 @@ def test_preview_writes_html(tmp_path, photos, capsys):
 
 def test_missing_file_is_clean_error(tmp_path, capsys):
     code, _, err = run(capsys, "inspect", str(tmp_path / "nope.cube"))
-    assert code == 1 and "lutforge: error" in err
+    assert code == 1 and "tonecraft: error" in err
 
 
 def test_malformed_cube_is_clean_error(tmp_path, capsys):
