@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MPLBACKEND: Agg
+  OMP_NUM_THREADS: "2"
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install lutforge
+        run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy src
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install lutforge
+        run: pip install -e ".[dev]"
+      - name: Run tests
+        run: pytest --cov=lutforge --cov-report=term-missing
+
+  demo:
+    name: End-to-end demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install lutforge
+        run: pip install -e .
+      - name: Run lutforge demo
+        run: lutforge demo --quick --out lutforge-demo
+      - name: Check outputs
+        run: |
+          test -s lutforge-demo/viewer.html
+          ls lutforge-demo/luts/*.cube
+          lutforge inspect lutforge-demo/luts/warm-portra.cube
+          ls lutforge-demo/figures/*.png
+      - name: Upload interactive viewer and outputs
+        uses: actions/upload-artifact@v5
+        with:
+          name: lutforge-demo
+          path: |
+            lutforge-demo/viewer.html
+            lutforge-demo/luts/
+            lutforge-demo/reports/
+            lutforge-demo/figures/
+          retention-days: 14
