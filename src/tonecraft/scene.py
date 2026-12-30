@@ -145,8 +145,36 @@ _REASON_TEXT = {
     "warm": "warm light",
     "cool": "cool light",
     "night": "night / artificial light",
-    "landscape": "sky and foliage",
+    "landscape": "landscape colour",
 }
+
+
+def _sky_and_foliage_reason(image: NDArray[np.floating], analysis: SceneAnalysis) -> str | None:
+    """Name sky or foliage only when the pixels support that claim.
+
+    Blue pixels are counted as sky only when they sit mostly in the top third and the
+    frame is not a deep blue underwater scene. Green pixels are counted as foliage.
+    If neither is supported, the reason is left out.
+    """
+    small = np.clip(np.asarray(image, dtype=np.float32), 0.0, 1.0)
+    lab = srgb_to_oklab(small)
+    lum = lab[..., 0]
+    chroma = np.hypot(lab[..., 1], lab[..., 2])
+    hue = np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) % 360.0
+    sky = (hue > 200) & (hue < 285) & (chroma > 0.03) & (lum > 0.45)
+    h = sky.shape[0]
+    top = float(sky[: max(h // 3, 1)].mean())
+    bot = float(sky[2 * h // 3 :].mean())
+    median_b = float(np.median(lab[..., 2]))
+    sky_ok = analysis.sky >= 0.08 and top >= 0.30 and top >= 2.0 * bot and median_b >= -0.08
+    foliage_ok = analysis.foliage >= 0.10
+    if sky_ok and foliage_ok:
+        return "sky and foliage"
+    if sky_ok:
+        return "sky"
+    if foliage_ok:
+        return "foliage"
+    return None
 
 
 def skin_drift(image: NDArray[np.floating], look: str, seed: int = 0) -> float | None:
@@ -175,19 +203,28 @@ def recommend_looks(
         raw = sum(contributions.values())
         norm = sum(abs(w) for w in look.affinity.values()) or 1.0
         score = 50.0 + 50.0 * raw / norm
-        reasons = [
-            f"{'+' if v > 0 else '-'} {_REASON_TEXT.get(k, k)}"
-            for k, v in sorted(contributions.items(), key=lambda kv: -abs(kv[1]))
-            if abs(v) >= 0.15
-        ][:3]
+        landscape_reason = _sky_and_foliage_reason(image, a)
+        reasons = []
+        for k, v in sorted(contributions.items(), key=lambda kv: -abs(kv[1])):
+            if abs(v) < 0.15:
+                continue
+            # Skin-coloured pixels are not reliable evidence of people: food, wood,
+            # walls and sunset light match the same range. Do not claim people or skin.
+            if k == "portrait":
+                continue
+            if k == "landscape":
+                if landscape_reason is None:
+                    continue
+                label = landscape_reason
+            else:
+                label = _REASON_TEXT.get(k, k)
+            reasons.append(f"{'+' if v > 0 else '-'} {label}")
+            if len(reasons) == 3:
+                break
         de = skin_drift(image, name, seed) if a.portrait > 0.2 else None
         if de is not None:
             penalty = float(np.clip((de - 4.0) * 2.0, 0.0, 25.0)) * a.portrait
             score -= penalty
-            if penalty >= 3:
-                reasons.append(f"- shifts skin by {de:.1f} dE00")
-            elif de < 4.0:
-                reasons.append(f"+ skin-safe on this photo ({de:.1f} dE00)")
         recs.append(Recommendation(name, float(np.clip(score, 0.0, 100.0)), reasons, de))
     recs.sort(key=lambda r: -r.score)
     return recs[:top] if top else recs
