@@ -371,6 +371,28 @@ def apply_calibration(image: NDArray[np.floating], params: CalibrationParams) ->
 # ------------------------------------------------------------------------------ estimate
 
 
+#: White-balance strength used for a deep blue underwater cast. The full inverse of the
+#: estimated illuminant turns the water grey-brown, so only part of it is applied.
+UNDERWATER_WB_STRENGTH = 0.7
+
+
+def _deep_blue_underwater(image: NDArray[np.floating], est: NDArray[np.floating]) -> bool:
+    """True when nearly the whole frame is a strong blue, as in a deep underwater photo.
+
+    Water absorbs red light, so a deep underwater photo is blue or purple everywhere and
+    its estimated illuminant is far bluer than any daylight. Blue-hour and night scenes
+    are blue too, but not in every pixel and not this strongly, so they are not matched.
+    The colour-temperature estimate is unreliable here: a strongly blue illuminant lies
+    far from the daylight locus and can read as a very low temperature, which makes the
+    warm-light guard hold back the correction.
+    """
+    if float(est[2]) < 2.5 * float(est[0]):
+        return False
+    lab = srgb_to_oklab(downscale(np.clip(np.asarray(image, dtype=np.float32), 0.0, 1.0), 512))
+    b = lab[..., 2]
+    return float(np.median(b)) < -0.10 and float(np.mean(b < -0.03)) > 0.95
+
+
 def _white_balance(
     image: NDArray[np.floating], strength: float, seed: int, warm_guard: bool = True
 ) -> tuple[FloatArray, dict[str, float], list[str]]:
@@ -404,10 +426,16 @@ def _white_balance(
     if s_skin < s - 1e-9:
         notes.append("softened white balance to keep skin natural")
     s = min(s, s_skin)
+    underwater = _deep_blue_underwater(image, est)
+    if underwater:
+        # the warm-light guard misreads this blue cast; apply a fixed partial correction
+        s = UNDERWATER_WB_STRENGTH * strength
+        notes = [n for n in notes if "warm scene guard" not in n]
     gains = (1.0 / est) ** s
     gains = gains / float(luminance(gains))  # luminance-preserving gains
     info["warm_scene"] = warm
     info["wb_strength"] = float(s)
+    info["underwater"] = float(underwater)
     info["cct_after"] = cct_of_linear_rgb(est * gains)
     return gains, info, notes
 
@@ -603,6 +631,8 @@ def _describe(p: CalibrationParams, m: dict[str, float]) -> list[str]:
         lines.append(f"Left the warm light as shot (~{m['cct']:.0f}K)")
     elif m.get("low_key_light_kept"):
         lines.append(f"Left the light as shot on a low-key portrait (~{m['cct']:.0f}K)")
+    elif m.get("underwater"):
+        lines.append("Reduced a deep blue underwater cast, keeping the water blue")
     elif abs(shift) >= 150 or abs(m["tint"]) > 0.006:
         kind = "warm" if m["cct"] < D65_CCT else "cool"
         tint = ""
