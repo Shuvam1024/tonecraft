@@ -21,6 +21,7 @@ from scipy.interpolate import PchipInterpolator
 
 from .calibrate import (
     MIDDLE_GRAY,
+    _highlight_warmth,
     _sample,
     cct_of_linear_rgb,
     estimate_illuminant,
@@ -215,6 +216,36 @@ def plan_correction(
     )
 
 
+#: Highlight warmth (median OKLab b of the brightest 5%) above which a photo is lit by
+#: warm golden light rather than by a white-balance mistake.
+GOLDEN_HIGHLIGHT_WARMTH = 0.07
+
+
+def _keep_golden_light(
+    warmth: float, typical_warmth: float, correction: ShotCorrection
+) -> ShotCorrection:
+    """Do not cool or desaturate a photo whose highlights are warm golden light.
+
+    Matching a shoot pulls every frame toward one white balance. When one frame is lit by
+    low golden sun and the others are not, that pull removes the golden light. Such a
+    frame keeps its own white balance and saturation; its exposure and tone still move
+    toward the shoot.
+    """
+    g = correction.wb_gains
+    cooling = g[2] > g[0] + 0.01
+    # A shoot that is warm throughout (tungsten rooms, warm portraits) is matched as
+    # usual; only a frame that is much warmer than the rest of its shoot is kept.
+    distinct = warmth - typical_warmth > 0.04
+    if not cooling or warmth <= GOLDEN_HIGHLIGHT_WARMTH or not distinct:
+        return correction
+    return replace(
+        correction,
+        wb_gains=(1.0, 1.0, 1.0),
+        chroma_scale=max(correction.chroma_scale, 1.0),
+        cct_shift=0.0,
+    )
+
+
 def harmonize_shoot(
     images: Sequence[NDArray[np.floating]],
     anchor_index: int | None = None,
@@ -272,6 +303,11 @@ def harmonize_shoot(
                 exposure_ev=c.exposure_ev + dev,
                 cct_shift=cct_of_linear_rgb(stats[i].illuminant * g) - stats[i].cct,
             )
+    warmth = [_highlight_warmth(im) for im in images]
+    typical_warmth = float(np.median(warmth))
+    corrections = [
+        _keep_golden_light(w, typical_warmth, c) for w, c in zip(warmth, corrections, strict=True)
+    ]
     out = [c(np.asarray(im, dtype=np.float64)) for c, im in zip(corrections, images, strict=True)]
     before = shoot_spread(stats)
     after = shoot_spread([measure_shot(im) for im in out]) if len(out) > 1 else before
