@@ -423,6 +423,40 @@ def _highlight_warmth(image: NDArray[np.floating]) -> float:
     return float(np.median(lab[..., 2][hi]))
 
 
+def _low_key_backlit_subject(image: NDArray[np.floating]) -> bool:
+    """True for a dark, low-key portrait whose subject is lit against a darker background.
+
+    Such photos are dark on purpose. Anchoring them to middle grey lifts the whole frame by
+    up to 1.5 EV, which washes out the mood, and cooling the white balance turns a dim,
+    near-neutral background blue. A flash photo is different: its subject is bright, so it
+    is not matched here.
+    """
+    small = downscale(np.clip(np.asarray(image, dtype=np.float32), 0.0, 1.0), 512)
+    lab = srgb_to_oklab(small)
+    lum = lab[..., 0]
+    if float(np.median(lum)) >= 0.30:
+        return False
+    mask = ndimage.binary_opening(skin_weight(lab) > 0.6, iterations=2)
+    labels, n = ndimage.label(mask)
+    if n == 0:
+        return False
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
+    subject = labels == int(int(np.argmax(sizes)))
+    if float(subject.mean()) < 0.01:
+        return False
+    subject_l = float(np.median(lum[subject]))
+    if subject_l >= 0.5:
+        return False
+    ring = ndimage.binary_dilation(subject, iterations=12) & ~ndimage.binary_dilation(
+        subject, iterations=3
+    )
+    if int(ring.sum()) < 50:
+        return False
+    surround_l = float(np.median(lum[ring]))
+    return subject_l - surround_l >= 0.10 and subject_l / max(surround_l, 1e-3) >= 1.6
+
+
 def _protect_warm_light(
     image: NDArray[np.floating],
     gains: FloatArray,
@@ -500,6 +534,17 @@ def estimate_calibration(
     if keep_warm and ev > 0.0:
         # lifting a sunset or a fire toward middle grey washes the colour out of the light
         ev = 0.0
+    low_key_backlit = False
+    if not keep_warm and not night and _low_key_backlit_subject(img):
+        low_key_backlit = True
+        if ev > 0.5:
+            ev = 0.5
+        if gains[2] > gains[0]:
+            # cooling a dim, warm-lit portrait turns its near-neutral background blue
+            gains = np.ones(3, dtype=np.float64)
+            m["cct_after"] = float(m["cct"])
+            m["low_key_light_kept"] = 1.0
+            report = [n for n in report if "warm scene guard" not in n and "skin natural" not in n]
 
     if abs(ev) < 0.08:
         ev = 0.0
@@ -546,6 +591,8 @@ def estimate_calibration(
     report = _describe(params, m) + report
     if high_key:
         report.append("limited darkening to keep a high-key scene bright")
+    if low_key_backlit:
+        report.append("limited brightening to keep a low-key portrait dark")
     return params, m, report
 
 
@@ -554,6 +601,8 @@ def _describe(p: CalibrationParams, m: dict[str, float]) -> list[str]:
     shift = m["cct_after"] - m["cct"]
     if m.get("warm_light_kept"):
         lines.append(f"Left the warm light as shot (~{m['cct']:.0f}K)")
+    elif m.get("low_key_light_kept"):
+        lines.append(f"Left the light as shot on a low-key portrait (~{m['cct']:.0f}K)")
     elif abs(shift) >= 150 or abs(m["tint"]) > 0.006:
         kind = "warm" if m["cct"] < D65_CCT else "cool"
         tint = ""
