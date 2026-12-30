@@ -445,6 +445,14 @@ def estimate_calibration(
     target = MIDDLE_GRAY * float(np.clip((12.0 / ratio) ** 1.5, 0.1, 1.0))
     ev = 0.8 * float(np.log2(target / max(anchor, 1e-4)))
     ev = float(np.clip(ev, -MAX_EV, MAX_EV) * strength)
+    # A high-key scene (snow, fog, a bright wedding) is bright on purpose. Pulling it
+    # down toward middle grey turns white fog and snow grey, so limit the darkening.
+    source_median = float(np.median(luminance(srgb_to_linear(_sample(img, seed=seed)))))
+    if source_median >= 0.46 and ev < -0.5:
+        ev = -0.5
+        high_key = True
+    else:
+        high_key = False
     if abs(ev) < 0.08:
         ev = 0.0
     y_after = y * 2.0**ev
@@ -488,6 +496,8 @@ def estimate_calibration(
         }
     )
     report = _describe(params, m) + report
+    if high_key:
+        report.append("limited darkening to keep a high-key scene bright")
     return params, m, report
 
 
