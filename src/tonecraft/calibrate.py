@@ -442,7 +442,7 @@ def _low_key_backlit_subject(image: NDArray[np.floating]) -> bool:
         return False
     sizes = np.bincount(labels.ravel())
     sizes[0] = 0
-    subject = labels == int(int(np.argmax(sizes)))
+    subject = labels == int(np.argmax(sizes))
     if float(subject.mean()) < 0.01:
         return False
     subject_l = float(np.median(lum[subject]))
