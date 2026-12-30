@@ -221,3 +221,81 @@ def test_high_key_scene_is_not_pulled_down_to_grey():
     res = auto_calibrate(img)
     assert res.params.exposure_ev >= -0.5 - 1e-6
     assert float(res.image.mean()) > 0.85 * float(img.mean())
+
+
+def _sunset_scene(h: int = 240, w: int = 360) -> np.ndarray:
+    """A synthetic sunset: orange sky, a low sun and a dark foreground."""
+    img = np.zeros((h, w, 3))
+    top = np.array([0.55, 0.22, 0.08])
+    mid = np.array([0.95, 0.45, 0.12])
+    hor = np.array([0.98, 0.62, 0.20])
+    for i in range(h):
+        t = i / h
+        if t < 0.45:
+            c = top * (1 - t / 0.45) + mid * (t / 0.45)
+        elif t < 0.62:
+            c = mid * (1 - (t - 0.45) / 0.17) + hor * ((t - 0.45) / 0.17)
+        else:
+            c = np.array([0.08, 0.04, 0.03])
+        img[i] = c
+    yy, xx = np.mgrid[0:h, 0:w]
+    sun = ((yy - 0.55 * h) ** 2 + (xx - 0.62 * w) ** 2) < (0.06 * h) ** 2
+    img[sun] = [1.0, 0.85, 0.45]
+    img[int(0.62 * h) :, : int(0.25 * w)] = [0.05, 0.03, 0.02]
+    return img.astype(np.float32)
+
+
+def _campfire_scene(h: int = 240, w: int = 360) -> np.ndarray:
+    """A synthetic campfire: orange flames on a nearly black background."""
+    img = np.zeros((h, w, 3)) + 0.01
+    yy, xx = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((yy - 0.55 * h) / (0.28 * h)) ** 2 + ((xx - 0.5 * w) / (0.16 * w)) ** 2)
+    core = np.clip(1 - d, 0, 1)
+    img[..., 0] = np.clip(0.02 + 1.0 * core, 0, 1)
+    img[..., 1] = np.clip(0.01 + 0.55 * core**1.4, 0, 1)
+    img[..., 2] = np.clip(0.005 + 0.08 * core**2, 0, 1)
+    return img.astype(np.float32)
+
+
+def test_sunset_keeps_its_warm_colour():
+    img = _sunset_scene()
+    res = auto_calibrate(img)
+    before = float(srgb_to_oklab(img)[..., 2].mean())
+    after = float(srgb_to_oklab(res.image)[..., 2].mean())
+    assert before > 0.05
+    assert after > 0.7 * before
+    assert res.params.exposure_ev <= 0.5 + 1e-6
+
+
+def test_campfire_flames_stay_orange():
+    img = _campfire_scene()
+    res = auto_calibrate(img)
+    before = float(srgb_to_oklab(img)[..., 2].mean())
+    after = float(srgb_to_oklab(res.image)[..., 2].mean())
+    assert before > 0.0
+    assert after > 0.5 * before
+    # the blue channel must not be pushed above red, which turns flames cyan
+    assert float(res.image[..., 2].mean()) < float(res.image[..., 0].mean())
+
+
+def test_warm_light_protection_is_monotonic_in_strength():
+    # A partial strength must not neutralize more than the full strength does.
+    for img in (_sunset_scene(), _campfire_scene()):
+        full = auto_calibrate(img, strength=1.0).params.wb_gains
+        assert full == (1.0, 1.0, 1.0)
+        for s in (0.25, 0.5, 0.75):
+            partial = auto_calibrate(img, strength=s).params.wb_gains
+            assert max(abs(g - 1.0) for g in partial) <= 1e-6
+
+
+def test_warm_light_protection_respects_disabled_warm_guard():
+    img = _campfire_scene()
+    guarded, _, _ = estimate_calibration(img)
+    unguarded, _, _ = estimate_calibration(img, warm_guard=False)
+    assert guarded.wb_gains == (1.0, 1.0, 1.0)
+    assert unguarded.wb_gains[2] > 1.5
+
+
+def test_warm_light_report_does_not_claim_partial_guard():
+    res = auto_calibrate(_sunset_scene())
+    assert not any("warm scene guard" in line for line in res.report)
