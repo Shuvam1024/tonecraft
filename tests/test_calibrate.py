@@ -206,6 +206,23 @@ def test_local_contrast_banded_matches_full_frame():
             assert np.abs(got - ref).max() < 1e-12
 
 
+def _high_key_fog(h: int = 240, w: int = 360) -> np.ndarray:
+    """A synthetic high-key scene: bright fog with a few darker trees."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    base = 0.90 + 0.04 * np.sin(xx / 40.0) + 0.03 * np.cos(yy / 30.0)
+    img = np.stack([base, base * 0.99, base * 0.97], axis=-1)
+    img[160:, 40:70] *= 0.45
+    img[140:, 250:290] *= 0.50
+    return np.clip(img, 0.0, 1.0).astype(np.float32)
+
+
+def test_high_key_scene_is_not_pulled_down_to_grey():
+    img = _high_key_fog()
+    res = auto_calibrate(img)
+    assert res.params.exposure_ev >= -0.5 - 1e-6
+    assert float(res.image.mean()) > 0.85 * float(img.mean())
+
+
 def _sunset_scene(h: int = 240, w: int = 360) -> np.ndarray:
     """A synthetic sunset: orange sky, a low sun and a dark foreground."""
     img = np.zeros((h, w, 3))
