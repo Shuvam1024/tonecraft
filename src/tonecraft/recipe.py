@@ -23,6 +23,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .calibrate import CalibrationParams, apply_color, apply_local_contrast
+from .color import srgb_to_oklab
 from .cube import Lut3D, apply, apply_image, blend, from_function
 from .imageio import downscale
 from .looks import look_lattice
@@ -167,3 +168,28 @@ def learn_match(
         iterations=14 if fast else 24,
     )
     return extract_lut(src, ref, opts).lut
+
+
+#: Largest mean OKLab colour change (a and b only) a reference match makes before it is
+#: eased. Matches to a similar reference stay below this; matches to a very different
+#: reference shift colour far more and can wash out or recolour the photo.
+MATCH_COLOUR_LIMIT = 0.032
+
+
+def guarded_match_strength(image: NDArray[np.floating], lut: Lut3D, strength: float) -> float:
+    """Ease a reference match that would change the photo too much.
+
+    The match is measured on a small copy at the requested strength. If the mean OKLab
+    colour change is above ``MATCH_COLOUR_LIMIT``, the strength is scaled down so the change
+    lands near that limit. The requested strength is never increased.
+    """
+    if strength <= 0.0:
+        return strength
+    base = np.clip(downscale(image, 480), 0.0, 1.0)
+    out = Recipe(match=lut, match_strength=strength).render(base)
+    before = srgb_to_oklab(base)
+    after = srgb_to_oklab(out)
+    change = float(np.linalg.norm(after[..., 1:] - before[..., 1:], axis=2).mean())
+    if change <= MATCH_COLOUR_LIMIT:
+        return strength
+    return float(strength * MATCH_COLOUR_LIMIT / change)
