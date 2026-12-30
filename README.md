@@ -41,6 +41,28 @@ known ground truth (single-threaded NumPy on an x86-64 Linux machine).
 | Reference match (one teal-and-orange reference) | Colour distance to reference **0.083 -> 0.022 (-74%)**. Skin drift under the strong grade **25.9 -> 12.2 dE00** with skin protection |
 | Speed | Look grading ~4.8 MP/s. Studio preview re-render ~0.7 s for the full recipe (auto + look + mix). `.cube` export of a 33^3 look in about 3 s from a reference |
 
+## Real-photo check
+
+The table above is measured on procedural scenes. A separate check on 48 readable real photos
+(phone and camera JPEGs, plus TIFF) found that auto calibration is often reasonable on ordinary
+casts, food, indoor rooms and overcast scenes, and that it can still harm an intentional mood.
+
+On `main` before the follow-up fixes:
+
+- A deep orange sunset was lifted by +1.5 EV and came out pale.
+- A night campfire was estimated near 1650 K, and the flames turned green.
+- White fog, snow and ice were darkened toward middle grey, by as much as -1.5 EV.
+- A magenta indoor tablecloth stayed magenta, and an underwater frame stayed blue.
+
+`match-shoot` reduced colour and exposure spread on four real sets. On one Half Dome frame,
+the golden light on the rock was cooled so the frame would match the rest of the set.
+
+HEIC and HEIF are not supported. JPEG output does not keep the ICC profile or EXIF metadata.
+TIFF output drops the ICC profile and writes 16-bit input as 8-bit RGB.
+
+Two follow-up changes keep sunset and firelight colour, and limit how far a high-key scene is
+darkened. They are not part of this README's baseline until they are merged.
+
 ![Shoot consistency](docs/assets/shoot_consistency.png)
 
 ![Look recommender](docs/assets/look_recommender.png)
