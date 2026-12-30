@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tonecraft"
-version = "0.1.0"
+version = "0.2.0"
 description = "Auto colour calibration, grading and mixing for photographers: one-click white balance and exposure, shoot-wide consistency, scene-aware look recommendations, an OKLCh colour mixer and a local browser Color Studio."
 readme = "README.md"
 requires-python = ">=3.11"

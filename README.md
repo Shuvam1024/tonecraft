@@ -41,6 +41,49 @@ known ground truth (single-threaded NumPy on an x86-64 Linux machine).
 | Reference match (one teal-and-orange reference) | Colour distance to reference **0.083 -> 0.022 (-74%)**. Skin drift under the strong grade **25.9 -> 12.2 dE00** with skin protection |
 | Speed | Look grading ~4.8 MP/s. Studio preview re-render ~0.7 s for the full recipe (auto + look + mix). `.cube` export of a 33^3 look in about 3 s from a reference |
 
+## Real-photo check
+
+The table above is measured on procedural scenes. The same commands were also run on 134
+real photos from phones and cameras (JPEG, PNG, TIFF and HEIC/HEIF), across landscapes,
+cityscapes, portraits, everyday scenes, nature details, night scenes and degraded files,
+and the before/after results were reviewed by eye.
+
+What works well:
+
+- Ordinary casts, food, indoor rooms, overcast scenes and many portraits come out close to
+  a careful manual correction.
+- Sunsets and campfires keep their warm light. A deep orange sunset and a night campfire
+  are left as shot instead of being lifted and neutralized.
+- Snow, fog and other high-key scenes are darkened by at most 0.5 EV, so white stays white.
+- A dark backlit portrait is brightened by at most 0.5 EV and keeps its light as shot, so
+  the background does not turn blue.
+- A deep blue underwater frame is moved toward teal while the water stays blue.
+- `match-shoot` keeps the golden light on a frame that is lit by low sun while the rest of
+  the set is cooler.
+- A reference match to a very different photo is eased, so a pink tablecloth is not washed
+  out and a daylight portrait is not turned orange.
+
+Known limits:
+
+- The pink in the indoor tablecloth photo is the cloth itself, not a colour cast. The roof,
+  grass and neutral areas are close to neutral, so auto calibration leaves the pink alone.
+- A green aurora over snow was treated as a green cast. The snow turned magenta. Review
+  aurora and other strongly coloured night scenes before using the result.
+- Some look suggestions still explain themselves with people, skin, sky or foliage that are
+  not in the photo. Treat the reasons as hints, and judge the suggested look by eye.
+- `match-shoot` makes a set consistent. It does not know which differences are intentional,
+  apart from the golden-light case above.
+- RAW files such as DNG are not read. Convert them first.
+
+## Files and metadata
+
+- Input: JPEG, PNG and TIFF, plus HEIC/HEIF when the optional extra is installed:
+  `pip install "tonecraft[heif]"`. HEIC/HEIF output is written as JPEG.
+- JPEG, PNG and TIFF output keeps the ICC profile and EXIF metadata. Photos tagged with a
+  wide-gamut profile such as Display P3 are converted to sRGB, and the output carries an
+  sRGB profile. EXIF orientation is applied to the pixels and reset to 1.
+- 16-bit RGB TIFF input is read and written as 16-bit.
+
 ![Shoot consistency](docs/assets/shoot_consistency.png)
 
 ![Look recommender](docs/assets/look_recommender.png)
@@ -52,6 +95,7 @@ git clone https://github.com/Shuvam1024/tonecraft.git
 cd tonecraft
 python -m venv .venv && source .venv/bin/activate
 pip install -e .            # add ".[dev]" for tests and linters
+pip install -e ".[heif]"     # optional: read HEIC/HEIF photos
 
 tonecraft studio            # opens the Color Studio at http://127.0.0.1:8765
 tonecraft demo              # every workflow on built-in scenes + figures + viewer.html
