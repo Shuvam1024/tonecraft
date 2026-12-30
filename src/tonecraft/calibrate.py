@@ -412,6 +412,45 @@ def _white_balance(
     return gains, info, notes
 
 
+def _highlight_warmth(image: NDArray[np.floating]) -> float:
+    """Median OKLab b (blue-/yellow+) of the brightest 5% of pixels."""
+    lin = srgb_to_linear(_sample(image, 40_000))
+    y = luminance(lin)
+    lab = linear_srgb_to_oklab(lin)
+    hi = y >= np.quantile(y, 0.95)
+    if not np.any(hi):
+        return 0.0
+    return float(np.median(lab[..., 2][hi]))
+
+
+def _protect_warm_light(
+    image: NDArray[np.floating],
+    gains: FloatArray,
+    ev: float,
+    m: dict[str, float],
+    strength: float,
+) -> tuple[FloatArray, float, str]:
+    """Keep firelight and deep sunset colour that the golden-hour guard still neutralizes.
+
+    A very low estimated colour temperature together with yellow highlights is the
+    signature of the light source itself (flames, a low sun), not of a white-balance
+    mistake. Blue scenes can also estimate a low temperature, but their highlights are
+    blue, so they are left alone. Brightening such a scene toward middle grey washes
+    the colour out, so positive exposure is capped as well.
+    """
+    cct = float(m.get("cct", D65_CCT))
+    if cct >= 3200.0 or _highlight_warmth(image) <= 0.07:
+        return gains, ev, ""
+    kept = np.ones(3, dtype=np.float64)
+    # honour the caller's strength: 0 stays identity, 1 keeps the source light
+    blend = float(np.clip(strength, 0.0, 1.0))
+    out_gains = np.asarray(gains, dtype=np.float64) ** (1.0 - blend) * kept**blend
+    # lifting a sunset or a fire toward middle grey washes the colour out of the light
+    out_ev = 0.0 if ev > 0.0 else ev
+    note = "kept the warm light of a sunset or fire (warm light protection)"
+    return out_gains, float(out_ev), note
+
+
 def estimate_calibration(
     image: NDArray[np.floating],
     strength: float = 1.0,
@@ -468,6 +507,13 @@ def estimate_calibration(
     mean_c = float(chroma.mean())
     vib = float(np.clip((0.06 - mean_c) * 6.0, 0.0, 0.25) * min(strength, 1.0))
 
+    gains, ev, mood_note = _protect_warm_light(img, gains, ev, m, strength)
+    if mood_note:
+        report.append(mood_note)
+        if strength >= 1.0:
+            m["cct_after"] = float(m["cct"])
+            m["warm_light_kept"] = 1.0
+
     params = CalibrationParams(
         wb_gains=(float(gains[0]), float(gains[1]), float(gains[2])),
         exposure_ev=ev,
@@ -494,7 +540,9 @@ def estimate_calibration(
 def _describe(p: CalibrationParams, m: dict[str, float]) -> list[str]:
     lines: list[str] = []
     shift = m["cct_after"] - m["cct"]
-    if abs(shift) >= 150 or abs(m["tint"]) > 0.006:
+    if m.get("warm_light_kept") and abs(shift) < 150:
+        lines.append(f"Left the warm light as shot (~{m['cct']:.0f}K)")
+    elif abs(shift) >= 150 or abs(m["tint"]) > 0.006:
         kind = "warm" if m["cct"] < D65_CCT else "cool"
         tint = ""
         if abs(m["tint"]) > 0.006:

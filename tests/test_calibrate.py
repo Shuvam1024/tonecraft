@@ -204,3 +204,58 @@ def test_local_contrast_banded_matches_full_frame():
         for rows in (37, 256, 5000):
             got = apply_local_contrast(img, amount, chunk_rows=rows)
             assert np.abs(got - ref).max() < 1e-12
+
+
+def _sunset_scene(h: int = 240, w: int = 360) -> np.ndarray:
+    """A synthetic sunset: orange sky, a low sun and a dark foreground."""
+    img = np.zeros((h, w, 3))
+    top = np.array([0.55, 0.22, 0.08])
+    mid = np.array([0.95, 0.45, 0.12])
+    hor = np.array([0.98, 0.62, 0.20])
+    for i in range(h):
+        t = i / h
+        if t < 0.45:
+            c = top * (1 - t / 0.45) + mid * (t / 0.45)
+        elif t < 0.62:
+            c = mid * (1 - (t - 0.45) / 0.17) + hor * ((t - 0.45) / 0.17)
+        else:
+            c = np.array([0.08, 0.04, 0.03])
+        img[i] = c
+    yy, xx = np.mgrid[0:h, 0:w]
+    sun = ((yy - 0.55 * h) ** 2 + (xx - 0.62 * w) ** 2) < (0.06 * h) ** 2
+    img[sun] = [1.0, 0.85, 0.45]
+    img[int(0.62 * h) :, : int(0.25 * w)] = [0.05, 0.03, 0.02]
+    return img.astype(np.float32)
+
+
+def _campfire_scene(h: int = 240, w: int = 360) -> np.ndarray:
+    """A synthetic campfire: orange flames on a nearly black background."""
+    img = np.zeros((h, w, 3)) + 0.01
+    yy, xx = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((yy - 0.55 * h) / (0.28 * h)) ** 2 + ((xx - 0.5 * w) / (0.16 * w)) ** 2)
+    core = np.clip(1 - d, 0, 1)
+    img[..., 0] = np.clip(0.02 + 1.0 * core, 0, 1)
+    img[..., 1] = np.clip(0.01 + 0.55 * core**1.4, 0, 1)
+    img[..., 2] = np.clip(0.005 + 0.08 * core**2, 0, 1)
+    return img.astype(np.float32)
+
+
+def test_sunset_keeps_its_warm_colour():
+    img = _sunset_scene()
+    res = auto_calibrate(img)
+    before = float(srgb_to_oklab(img)[..., 2].mean())
+    after = float(srgb_to_oklab(res.image)[..., 2].mean())
+    assert before > 0.05
+    assert after > 0.7 * before
+    assert res.params.exposure_ev <= 0.5 + 1e-6
+
+
+def test_campfire_flames_stay_orange():
+    img = _campfire_scene()
+    res = auto_calibrate(img)
+    before = float(srgb_to_oklab(img)[..., 2].mean())
+    after = float(srgb_to_oklab(res.image)[..., 2].mean())
+    assert before > 0.0
+    assert after > 0.5 * before
+    # the blue channel must not be pushed above red, which turns flames cyan
+    assert float(res.image[..., 2].mean()) < float(res.image[..., 0].mean())
