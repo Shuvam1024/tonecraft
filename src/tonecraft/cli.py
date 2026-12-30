@@ -19,7 +19,16 @@ from . import __version__
 from .calibrate import estimate_calibration
 from .cube import apply_image, blend, compose, mix, read_cube, write_cube
 from .harmonize import harmonize_shoot
-from .imageio import IMAGE_EXTENSIONS, downscale, list_images, load_image, save_image
+from .imageio import (
+    HEIF_EXTENSIONS,
+    IMAGE_EXTENSIONS,
+    ImageMetadata,
+    downscale,
+    list_images,
+    load_image,
+    read_image,
+    save_image,
+)
 from .inspect import inspect_lut
 from .looks import LOOKS
 from .mixer import BAND_NAMES, BandShift, Mix, SplitTone
@@ -152,10 +161,22 @@ def _mix_from_args(args: argparse.Namespace) -> Mix:
     )
 
 
+def _output_suffix(src: Path) -> str:
+    """Keep the source extension, except HEIC/HEIF, which is written as JPEG."""
+    return ".jpg" if src.suffix.lower() in HEIF_EXTENSIONS else src.suffix
+
+
 def _output_path(src: Path, out: Path, many: bool, suffix: str) -> Path:
     if many or out.suffix.lower() not in IMAGE_EXTENSIONS:
-        return out / f"{src.stem}{suffix}{src.suffix}"
+        return out / f"{src.stem}{suffix}{_output_suffix(src)}"
+    if out.suffix.lower() in HEIF_EXTENSIONS:
+        return out.with_suffix(".jpg")
     return out
+
+
+def _read(path: Path) -> tuple[Any, ImageMetadata]:
+    loaded = read_image(path)
+    return loaded.image, loaded.metadata
 
 
 def _batch(args: argparse.Namespace) -> tuple[list[Path], bool]:
@@ -170,14 +191,14 @@ def cmd_auto(args: argparse.Namespace) -> int:
     files, many = _batch(args)
     results = []
     for f in files:
-        img = load_image(f)
+        img, meta = _read(f)
         params, _, report = estimate_calibration(
             downscale(img, ANALYSIS_SIDE),
             strength=args.strength,
             local_contrast=not args.no_local_contrast,
         )
         dst = _output_path(f, Path(args.out), many, args.suffix)
-        save_image(dst, Recipe(auto=params).render(img), quality=args.quality)
+        save_image(dst, Recipe(auto=params).render(img), quality=args.quality, metadata=meta)
         results.append(
             {"input": str(f), "output": str(dst), "report": report, "params": params.to_dict()}
         )
@@ -208,14 +229,14 @@ def cmd_grade(args: argparse.Namespace) -> int:
     files, many = _batch(args)
     t0 = time.perf_counter()
     for f in files:
-        img = load_image(f)
+        img, meta = _read(f)
         look = args.look
         if look is None:
             base = downscale(img, 512)
             look = recommend_looks(base, top=1)[0].look
         recipe = _recipe_for(img, args, look)
         dst = _output_path(f, Path(args.out), many, args.suffix)
-        save_image(dst, recipe.render(img), quality=args.quality)
+        save_image(dst, recipe.render(img), quality=args.quality, metadata=meta)
         picked = "" if args.look else " (recommended)"
         print(f"{f.name} -> {dst}  [{', '.join(recipe.describe())}]{picked}")
     print(f"{len(files)} photo(s) in {time.perf_counter() - t0:.2f}s")
@@ -225,10 +246,10 @@ def cmd_grade(args: argparse.Namespace) -> int:
 def cmd_mix(args: argparse.Namespace) -> int:
     files, many = _batch(args)
     for f in files:
-        img = load_image(f)
+        img, meta = _read(f)
         recipe = _recipe_for(img, args, args.look)
         dst = _output_path(f, Path(args.out), many, args.suffix)
-        save_image(dst, recipe.render(img), quality=args.quality)
+        save_image(dst, recipe.render(img), quality=args.quality, metadata=meta)
         print(f"{f.name} -> {dst}  [{', '.join(recipe.describe())}]")
     return 0
 
@@ -236,14 +257,15 @@ def cmd_mix(args: argparse.Namespace) -> int:
 def cmd_match(args: argparse.Namespace) -> int:
     files, many = _batch(args)
     refs = load_images(args.reference)
-    photos = [load_image(f) for f in files]
+    loaded = [_read(f) for f in files]
+    photos = [im for im, _ in loaded]
     t0 = time.perf_counter()
     lut = learn_match(photos, refs, protect_skin=args.protect_skin, smoothness=args.smoothness)
-    for f, img in zip(files, photos, strict=True):
+    for f, (img, meta) in zip(files, loaded, strict=True):
         auto = estimate_calibration(downscale(img, ANALYSIS_SIDE))[0] if args.auto else None
         recipe = Recipe(auto=auto, match=lut, match_strength=args.strength)
         dst = _output_path(f, Path(args.out), many, args.suffix)
-        save_image(dst, recipe.render(img), quality=args.quality)
+        save_image(dst, recipe.render(img), quality=args.quality, metadata=meta)
         print(f"{f.name} -> {dst}")
     print(
         f"matched {len(files)} photo(s) to {len(refs)} reference(s) "
@@ -259,7 +281,8 @@ def cmd_match_shoot(args: argparse.Namespace) -> int:
     files = list_images(args.input)
     if len(files) < 2 and args.anchor is None:
         raise ValueError("match-shoot needs a folder with at least two photos (or --anchor)")
-    images = [load_image(f) for f in files]
+    loaded = [_read(f) for f in files]
+    images = [im for im, _ in loaded]
     anchor_index = None
     anchor_image = None
     if args.anchor:
@@ -277,8 +300,9 @@ def cmd_match_shoot(args: argparse.Namespace) -> int:
         names=[f.name for f in files],
     )
     out = Path(args.out)
-    for f, img in zip(files, res.images, strict=True):
-        save_image(out / f"{f.stem}{args.suffix}{f.suffix}", img, quality=args.quality)
+    for f, img, (_, meta) in zip(files, res.images, loaded, strict=True):
+        dst = out / f"{f.stem}{args.suffix}{_output_suffix(f)}"
+        save_image(dst, img, quality=args.quality, metadata=meta)
     if args.json:
         _print_json(res.to_dict())
     else:
@@ -423,12 +447,13 @@ def cmd_lut_apply(args: argparse.Namespace) -> int:
     lut = read_cube(args.lut)
     files, many = _batch(args)
     for f in files:
-        img = load_image(f)
+        img, meta = _read(f)
         dst = _output_path(f, Path(args.out), many, args.suffix)
         save_image(
             dst,
             apply_image(lut, img, strength=args.strength, interp=args.interp),
             quality=args.quality,
+            metadata=meta,
         )
         print(f"{f.name} -> {dst}")
     return 0
