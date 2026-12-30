@@ -34,12 +34,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import __version__
-from .calibrate import CalibrationParams, estimate_calibration
+from .calibrate import CalibrationParams, apply_calibration, estimate_calibration
 from .cube import format_cube
 from .imageio import decode_image, downscale, encode_image
 from .looks import LOOKS
 from .mixer import BAND_NAMES, Mix
-from .recipe import Recipe, learn_match
+from .recipe import Recipe, guarded_match_strength, learn_match
 from .scene import analyze_scene, recommend_looks
 
 PREVIEW_SIDE = 1280
@@ -137,10 +137,16 @@ def recipe_from_settings(session: Session, settings: dict[str, Any] | None) -> R
             assert session.auto is not None
             auto = session.auto.scaled(float(s.get("auto_strength", 1.0)))
         use_match = bool(s.get("match")) and session.match is not None
+        match_strength = float(s.get("match_strength", 1.0))
+        if use_match and session.match is not None:
+            basis = (
+                apply_calibration(session.preview, auto) if auto is not None else session.preview
+            )
+            match_strength = guarded_match_strength(basis, session.match, match_strength)
         return Recipe(
             auto=auto,
             match=session.match if use_match else None,
-            match_strength=float(s.get("match_strength", 1.0)),
+            match_strength=match_strength,
             look=look,
             look_strength=float(s.get("look_strength", 1.0)),
             blend_look=blend_look,

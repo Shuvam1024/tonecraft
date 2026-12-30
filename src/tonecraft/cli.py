@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .calibrate import estimate_calibration
+from .calibrate import apply_calibration, estimate_calibration
 from .cube import apply_image, blend, compose, mix, read_cube, write_cube
 from .harmonize import harmonize_shoot
 from .imageio import (
@@ -34,7 +34,7 @@ from .looks import LOOKS
 from .mixer import BAND_NAMES, BandShift, Mix, SplitTone
 from .palette import extract_palette
 from .pipeline import load_images, resolve_source
-from .recipe import Recipe, learn_match
+from .recipe import Recipe, guarded_match_strength, learn_match
 from .scene import analyze_scene, recommend_looks
 
 ANALYSIS_SIDE = 1024
@@ -263,10 +263,13 @@ def cmd_match(args: argparse.Namespace) -> int:
     lut = learn_match(photos, refs, protect_skin=args.protect_skin, smoothness=args.smoothness)
     for f, (img, meta) in zip(files, loaded, strict=True):
         auto = estimate_calibration(downscale(img, ANALYSIS_SIDE))[0] if args.auto else None
-        recipe = Recipe(auto=auto, match=lut, match_strength=args.strength)
+        basis = apply_calibration(img, auto) if auto is not None else img
+        strength = guarded_match_strength(basis, lut, args.strength)
+        recipe = Recipe(auto=auto, match=lut, match_strength=strength)
         dst = _output_path(f, Path(args.out), many, args.suffix)
         save_image(dst, recipe.render(img), quality=args.quality, metadata=meta)
-        print(f"{f.name} -> {dst}")
+        eased = "" if strength >= args.strength - 1e-9 else f"  [match eased to {strength:.2f}]"
+        print(f"{f.name} -> {dst}{eased}")
     print(
         f"matched {len(files)} photo(s) to {len(refs)} reference(s) "
         f"in {time.perf_counter() - t0:.2f}s"
