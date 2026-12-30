@@ -259,3 +259,26 @@ def test_campfire_flames_stay_orange():
     assert after > 0.5 * before
     # the blue channel must not be pushed above red, which turns flames cyan
     assert float(res.image[..., 2].mean()) < float(res.image[..., 0].mean())
+
+
+def test_warm_light_protection_is_monotonic_in_strength():
+    # A partial strength must not neutralize more than the full strength does.
+    for img in (_sunset_scene(), _campfire_scene()):
+        full = auto_calibrate(img, strength=1.0).params.wb_gains
+        assert full == (1.0, 1.0, 1.0)
+        for s in (0.25, 0.5, 0.75):
+            partial = auto_calibrate(img, strength=s).params.wb_gains
+            assert max(abs(g - 1.0) for g in partial) <= 1e-6
+
+
+def test_warm_light_protection_respects_disabled_warm_guard():
+    img = _campfire_scene()
+    guarded, _, _ = estimate_calibration(img)
+    unguarded, _, _ = estimate_calibration(img, warm_guard=False)
+    assert guarded.wb_gains == (1.0, 1.0, 1.0)
+    assert unguarded.wb_gains[2] > 1.5
+
+
+def test_warm_light_report_does_not_claim_partial_guard():
+    res = auto_calibrate(_sunset_scene())
+    assert not any("warm scene guard" in line for line in res.report)
