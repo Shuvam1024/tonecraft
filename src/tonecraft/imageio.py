@@ -11,8 +11,30 @@ from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
 IMAGE_EXTENSIONS: frozenset[str] = frozenset(
-    {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
+    {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".heif", ".hif"}
 )
+HEIF_EXTENSIONS: frozenset[str] = frozenset({".heic", ".heif", ".hif"})
+
+
+def register_heif() -> bool:
+    """Teach Pillow to read HEIC/HEIF (iPhone photos) when ``pillow-heif`` is installed."""
+    try:
+        import pillow_heif
+    except ImportError:
+        return False
+    pillow_heif.register_heif_opener()
+    return True
+
+
+HEIF_AVAILABLE = register_heif()
+
+
+def _check_heif_support(path: str | os.PathLike[str]) -> None:
+    if not HEIF_AVAILABLE and Path(path).suffix.lower() in HEIF_EXTENSIONS:
+        raise ValueError(
+            f"{Path(path).name}: HEIC/HEIF support needs the optional pillow-heif package "
+            '(install it with: pip install "tonecraft[heif]")'
+        )
 
 
 def _to_float(im: Image.Image) -> NDArray[np.float32]:
@@ -32,6 +54,7 @@ def load_image(path: str | os.PathLike[str]) -> NDArray[np.float32]:
     8-bit and 16-bit grayscale images are supported, EXIF orientation is applied and alpha
     is dropped.
     """
+    _check_heif_support(path)
     with Image.open(path) as im:
         return _to_float(im)
 
