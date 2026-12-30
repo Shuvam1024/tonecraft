@@ -31,7 +31,11 @@ dependencies = [
 
 [project.optional-dependencies]
 neural = ["torch>=2.1"]
+# HEIC/HEIF reading (iPhone photos). Optional: pillow-heif itself is BSD-3-Clause, but its
+# binary wheels bundle x265 (GPLv2), so it is not installed by default.
+heif = ["pillow-heif>=0.16"]
 dev = [
+  "pillow-heif>=0.16",
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "ruff>=0.6",
